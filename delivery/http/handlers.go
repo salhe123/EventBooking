@@ -29,6 +29,7 @@ func New(auth *application.AuthService, events *application.EventService, sales 
 
 func (a *API) Router() *gin.Engine {
 	engine := gin.New()
+	engine.RedirectTrailingSlash = false
 	engine.Use(gin.Logger(), gin.Recovery(), a.corsMiddleware)
 	engine.GET("/health", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 	engine.GET("/api/docs/openapi.yaml", func(c *gin.Context) {
@@ -85,6 +86,21 @@ func (a *API) Router() *gin.Engine {
 	authd.GET("/admin/settings", a.getSettings)
 	authd.PATCH("/admin/settings", a.updateSettings)
 	return engine
+}
+
+// Handler serves the API and accepts the same path with or without a trailing slash.
+func (a *API) Handler() http.Handler {
+	engine := a.Router()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) > 1 && strings.HasSuffix(r.URL.Path, "/") {
+			clone := r.Clone(r.Context())
+			clone.URL.Path = strings.TrimRight(r.URL.Path, "/")
+			clone.URL.RawPath = ""
+			engine.ServeHTTP(w, clone)
+			return
+		}
+		engine.ServeHTTP(w, r)
+	})
 }
 
 func (a *API) corsMiddleware(c *gin.Context) {

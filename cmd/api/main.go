@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -59,18 +61,28 @@ func main() {
 		log.Fatal(err)
 	}
 
-	router := httpapi.New(authSvc, events, sales, payouts, dash, admin, tokens, docs.OpenAPI, cfg.CORSOrigin).Router()
+	server := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           httpapi.New(authSvc, events, sales, payouts, dash, admin, tokens, docs.OpenAPI, cfg.CORSOrigin).Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 	serverErr := make(chan error, 1)
 	go func() {
 		log.Printf("listening on %s", cfg.HTTPAddr)
-		serverErr <- router.Run(cfg.HTTPAddr)
+		serverErr <- server.ListenAndServe()
 	}()
 
 	select {
 	case <-ctx.Done():
 		log.Print("shutting down")
-		time.Sleep(200 * time.Millisecond)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Fatal(err)
+		}
 	case err := <-serverErr:
-		log.Fatal(err)
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
 	}
 }
