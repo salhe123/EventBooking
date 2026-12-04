@@ -31,6 +31,8 @@ docker compose exec api /api seed
 
 Swagger: `http://localhost:8080/swagger/`
 
+Assigned events for a point of sale or scanner: `GET /api/staff/events`. Organizer ledger history: `GET /api/organizer/ledger`.
+
 Demo password for every seeded account: `Password123!`
 
 | Email | Role |

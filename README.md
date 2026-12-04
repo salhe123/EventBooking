@@ -7,22 +7,23 @@ The React client is not in this repository yet. This service is the backend: aut
 ## Run with Docker
 
 ```bash
+git clone https://github.com/salhe123/EventBooking.git
+cd EventBooking
 docker compose up --build
-```
-
-The API listens on `http://localhost:8080`. PostgreSQL is on port 5432. The Compose JWT secret is for local development only.
-
-Open `http://localhost:8080/swagger/` to try the API in Swagger UI. The raw contract is `http://localhost:8080/api/docs/openapi.yaml`.
-
-Load the demo event after the API is up:
-
-```bash
 docker compose exec api /api seed
 ```
 
+The API listens on `http://localhost:8080`. PostgreSQL data stays in the `pgdata` volume. The Compose JWT secret is for local development only.
+
+On startup the API applies SQL migrations and creates the administrator from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when that email is new. Sample events and users come from the seed command.
+
+Open `http://localhost:8080/swagger/` to try the API. The raw contract is `http://localhost:8080/api/docs/openapi.yaml`. Login is stateless: the client keeps the JWT and drops it to log out.
+
+The React client is not in this repository yet. Compose starts the API and PostgreSQL.
+
 ## Run locally
 
-Go 1.23 or newer, and PostgreSQL 16.
+Go 1.25 or newer, and PostgreSQL 16.
 
 ```bash
 cp .env.example .env
@@ -62,6 +63,10 @@ Selling a ticket locks that ticket type, then updates `sold_quantity` only while
 A pending payout reduces the available balance. Rejecting it does not post a ledger debit. Approving it does, and a second approval is refused.
 
 See [docs/architecture.md](docs/architecture.md) for the layout.
+
+## Database
+
+Users own organizer profiles and staff accounts. An event belongs to one organizer and has many ticket types. A booking belongs to one event and stores its items, one payment, and one electronic ticket per seat. Check-ins reference a ticket and the scanner who recorded them. Payout accounts and payout requests belong to the organizer. The ledger is the financial history: sale credits, fee debits, and payout debits. Inventory is `ticket_types.sold_quantity`, changed only inside a transaction.
 
 ## Limits
 

@@ -68,7 +68,9 @@ func (a *API) Router() *gin.Engine {
 	authd.GET("/tickets/:id/qr", a.ticketQR)
 	authd.POST("/tickets/validate", a.validateTicket)
 	authd.GET("/organizer/events", a.myEvents)
+	authd.GET("/organizer/ledger", a.ledger)
 	authd.GET("/organizer/balance", a.balance)
+	authd.GET("/staff/events", a.assignedEvents)
 	authd.GET("/organizer/payouts", a.myPayouts)
 	authd.POST("/organizer/payouts", a.requestPayout)
 	authd.GET("/organizer/payout-accounts", a.payoutAccounts)
@@ -608,6 +610,33 @@ func (a *API) attendance(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"data": rows})
+}
+
+func (a *API) assignedEvents(c *gin.Context) {
+	actor, ok := mustActor(c)
+	if !ok {
+		return
+	}
+	events, err := a.events.ListAssigned(c.Request.Context(), actor)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"data": events})
+}
+
+func (a *API) ledger(c *gin.Context) {
+	actor, ok := mustActor(c)
+	if !ok {
+		return
+	}
+	page := pageQuery(c)
+	lines, total, err := a.payouts.Ledger(c.Request.Context(), actor, page)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	writePage(c, page, total, lines)
 }
 
 func (a *API) balance(c *gin.Context) {

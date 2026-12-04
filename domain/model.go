@@ -246,6 +246,17 @@ type LedgerEntry struct {
 	AmountCents     int64
 }
 
+type LedgerLine struct {
+	ID              uuid.UUID  `json:"id"`
+	EntryType       string     `json:"entry_type"`
+	Direction       string     `json:"direction"`
+	AmountCents     int64      `json:"amount_cents"`
+	Currency        string     `json:"currency"`
+	BookingID       *uuid.UUID `json:"booking_id,omitempty"`
+	PayoutRequestID *uuid.UUID `json:"payout_request_id,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
 type MoneyTotals struct {
 	GrossCents   int64
 	FeeCents     int64

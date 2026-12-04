@@ -16,6 +16,7 @@ import (
 	"github.com/salhe123/EventBooking/domain"
 	"github.com/salhe123/EventBooking/infrastructure/auth"
 	"github.com/salhe123/EventBooking/infrastructure/postgres"
+	"github.com/salhe123/EventBooking/infrastructure/qrcode"
 	"github.com/salhe123/EventBooking/shared"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -326,6 +327,44 @@ func TestPayoutCannotExceedOrDoubleSpend(t *testing.T) {
 	}
 	if _, err := e.payouts.Decide(context.Background(), admin, again.ID, true, "again"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("expected conflict, got %v", err)
+	}
+}
+
+func TestRegisterLoginPOSSaleAndQR(t *testing.T) {
+	e := newEnv()
+	email := "buyer-" + uuid.NewString() + "@test.local"
+	if _, err := e.auth.Register(context.Background(), email, "Password123!", "Buyer", domain.RoleAttendee, ""); err != nil {
+		t.Fatal(err)
+	}
+	session, err := e.auth.Login(context.Background(), email, "Password123!")
+	if err != nil || session.Token == "" || session.Me.Email != email {
+		t.Fatalf("login: token=%q err=%v", session.Token, err)
+	}
+	admin := e.adminActor(t)
+	org := e.organizer(t, admin)
+	event, ticketType := e.publish(t, org, 5, 20000)
+	pos := e.staff(t, org, domain.RolePOS, event.ID)
+	assigned, err := e.events.ListAssigned(context.Background(), pos)
+	if err != nil || len(assigned) != 1 || assigned[0].ID != event.ID {
+		t.Fatalf("assigned events: %+v err=%v", assigned, err)
+	}
+	detail, err := e.sales.POSSale(context.Background(), pos, event.ID, []domain.SaleLine{{TicketTypeID: ticketType.ID, Quantity: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Payment == nil || detail.Payment.Method != domain.PayCash || detail.Payment.Status != domain.PaymentSucceeded {
+		t.Fatalf("payment %+v", detail.Payment)
+	}
+	if len(detail.Tickets) != 1 || detail.Tickets[0].PublicToken == "" || len(detail.Tickets[0].PublicToken) < 32 {
+		t.Fatalf("ticket %+v", detail.Tickets)
+	}
+	png, err := qrcode.PNG(detail.Tickets[0].PublicToken)
+	if err != nil || len(png) < 8 || string(png[:4]) != "\x89PNG" {
+		t.Fatalf("qr len=%d err=%v", len(png), err)
+	}
+	lines, total, err := e.payouts.Ledger(context.Background(), org, shared.NewPage(1, 20))
+	if err != nil || total != 2 || len(lines) != 2 {
+		t.Fatalf("ledger total=%d lines=%d err=%v", total, len(lines), err)
 	}
 }
 

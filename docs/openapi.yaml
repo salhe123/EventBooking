@@ -320,6 +320,20 @@ paths:
       security: [{bearer: []}]
       responses:
         "200": {description: Events owned by the organizer}
+  /api/staff/events:
+    get:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Events assigned to the current point of sale or scanner
+      responses:
+        "200": {description: Assigned events}
+  /api/organizer/ledger:
+    get:
+      tags: [payouts]
+      security: [{bearer: []}]
+      summary: Organizer ledger history
+      responses:
+        "200": {description: Page of ledger lines}
   /api/organizer/balance:
     get:
       tags: [payouts]

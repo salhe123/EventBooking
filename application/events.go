@@ -58,6 +58,25 @@ func (s *EventService) ListMine(ctx context.Context, actor domain.Actor, page sh
 	return s.DB.ListOrganizerEvents(ctx, orgID, page)
 }
 
+func (s *EventService) ListAssigned(ctx context.Context, actor domain.Actor) ([]domain.Event, error) {
+	if (actor.Role != domain.RolePOS && actor.Role != domain.RoleScanner) || actor.StaffID == nil {
+		return nil, domain.E(domain.ErrForbidden, "only an assigned point of sale or scanner can list these events")
+	}
+	staff, err := s.DB.GetStaff(ctx, *actor.StaffID)
+	if err != nil {
+		return nil, err
+	}
+	events := []domain.Event{}
+	for _, id := range staff.EventIDs {
+		event, err := s.DB.GetEvent(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, nil
+}
+
 func (s *EventService) Get(ctx context.Context, actor *domain.Actor, id uuid.UUID) (domain.Event, error) {
 	event, err := s.DB.GetEvent(ctx, id)
 	if err != nil {

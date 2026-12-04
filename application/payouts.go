@@ -102,6 +102,14 @@ func (s *PayoutService) Request(ctx context.Context, actor domain.Actor, account
 	return s.reloadPayout(ctx, created.ID)
 }
 
+func (s *PayoutService) Ledger(ctx context.Context, actor domain.Actor, page shared.Page) ([]domain.LedgerLine, int, error) {
+	orgID, err := approvedOrganizerID(actor)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.DB.ListLedger(ctx, orgID, page)
+}
+
 func (s *PayoutService) List(ctx context.Context, actor domain.Actor, page shared.Page) ([]domain.PayoutRequest, int, error) {
 	switch actor.Role {
 	case domain.RoleAdmin:

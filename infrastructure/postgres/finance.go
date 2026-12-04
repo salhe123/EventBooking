@@ -147,6 +147,36 @@ func (r *repo) AddLedger(ctx context.Context, entry domain.LedgerEntry) error {
 	return mapErr(err, "ledger entry not found")
 }
 
+func (r *repo) ListLedger(ctx context.Context, organizerID uuid.UUID, page shared.Page) ([]domain.LedgerLine, int, error) {
+	var total int
+	if err := r.q.QueryRow(ctx, `SELECT count(*) FROM ledger_entries WHERE organizer_id=$1`, organizerID.String()).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.q.Query(ctx, `
+		SELECT id::text, entry_type, direction, amount_cents, booking_id::text, payout_request_id::text, created_at
+		FROM ledger_entries WHERE organizer_id=$1
+		ORDER BY created_at DESC LIMIT $2 OFFSET $3`, organizerID.String(), page.Size, page.Offset())
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []domain.LedgerLine{}
+	for rows.Next() {
+		var line domain.LedgerLine
+		var id string
+		var booking, payout *string
+		if err := rows.Scan(&id, &line.EntryType, &line.Direction, &line.AmountCents, &booking, &payout, &line.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		line.ID = uuid.MustParse(id)
+		line.BookingID = parseUUIDPtr(booking)
+		line.PayoutRequestID = parseUUIDPtr(payout)
+		line.Currency = domain.CurrencyETB
+		out = append(out, line)
+	}
+	return out, total, rows.Err()
+}
+
 func (r *repo) OrganizerTotals(ctx context.Context, organizerID uuid.UUID) (domain.MoneyTotals, error) {
 	var totals domain.MoneyTotals
 	err := r.q.QueryRow(ctx, `
