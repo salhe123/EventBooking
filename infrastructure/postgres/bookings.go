@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -73,7 +75,7 @@ func (r *repo) ListBookings(ctx context.Context, actor domain.Actor, page shared
 		return nil, 0, err
 	}
 	args = append(args, page.Size, page.Offset())
-	query := bookingSelectAliased + ` ` + where + ` ORDER BY b.created_at DESC LIMIT $` + itoa(len(args)-1) + ` OFFSET $` + itoa(len(args))
+	query := bookingSelectAliased + ` ` + where + ` ORDER BY b.created_at DESC LIMIT $` + strconv.Itoa(len(args)-1) + ` OFFSET $` + strconv.Itoa(len(args))
 	rows, err := r.q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -143,6 +145,7 @@ func scanBooking(row pgx.Row) (domain.Booking, error) {
 	b.EventID = uuid.MustParse(eventID)
 	b.AttendeeID = parseUUIDPtr(attendee)
 	b.POSAccountID = parseUUIDPtr(pos)
+	b.Currency = strings.TrimSpace(b.Currency)
 	return b, nil
 }
 
@@ -152,10 +155,6 @@ func (r *repo) CreatePayment(ctx context.Context, payment domain.Payment) error 
 		VALUES ($1,$2,$3,$4,$5,$6)`,
 		payment.ID.String(), payment.BookingID.String(), payment.Method, payment.AmountCents, payment.Status, nullString(payment.FailureReason))
 	return mapErr(err, "payment not found")
-}
-
-func (r *repo) GetPayment(ctx context.Context, id uuid.UUID) (domain.Payment, error) {
-	return scanPayment(r.q.QueryRow(ctx, paymentSelect+` WHERE id=$1`, id.String()))
 }
 
 func (r *repo) GetPaymentByBooking(ctx context.Context, bookingID uuid.UUID) (domain.Payment, error) {

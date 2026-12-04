@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -70,7 +71,7 @@ func (r *repo) listEvents(ctx context.Context, where string, args []any, page sh
 	}
 	limit := len(args) + 1
 	offset := len(args) + 2
-	query := `SELECT ` + eventCols + eventFrom + ` ` + where + ` GROUP BY e.id ORDER BY e.starts_at ASC LIMIT $` + itoa(limit) + ` OFFSET $` + itoa(offset)
+	query := `SELECT ` + eventCols + eventFrom + ` ` + where + ` GROUP BY e.id ORDER BY e.starts_at ASC LIMIT $` + strconv.Itoa(limit) + ` OFFSET $` + strconv.Itoa(offset)
 	args = append(args, page.Size, page.Offset())
 	rows, err := r.q.Query(ctx, query, args...)
 	if err != nil {
@@ -93,19 +94,19 @@ func publishedWhere(filter domain.EventFilter) (string, []any) {
 	args := []any{}
 	if filter.Query != "" {
 		args = append(args, likeContains(filter.Query))
-		parts = append(parts, `e.title ILIKE $`+itoa(len(args))+` ESCAPE '\'`)
+		parts = append(parts, `e.title ILIKE $`+strconv.Itoa(len(args))+` ESCAPE '\'`)
 	}
 	if filter.Category != "" {
 		args = append(args, filter.Category)
-		parts = append(parts, `e.category = $`+itoa(len(args)))
+		parts = append(parts, `e.category = $`+strconv.Itoa(len(args)))
 	}
 	if filter.From != nil {
 		args = append(args, *filter.From)
-		parts = append(parts, `e.starts_at >= $`+itoa(len(args)))
+		parts = append(parts, `e.starts_at >= $`+strconv.Itoa(len(args)))
 	}
 	if filter.To != nil {
 		args = append(args, *filter.To)
-		parts = append(parts, `e.starts_at <= $`+itoa(len(args)))
+		parts = append(parts, `e.starts_at <= $`+strconv.Itoa(len(args)))
 	}
 	return `WHERE ` + strings.Join(parts, ` AND `), args
 }
@@ -163,6 +164,9 @@ func (r *repo) UpdateTicketType(ctx context.Context, ticket domain.TicketType) e
 		return mapErr(err, "ticket type not found")
 	}
 	if tag.RowsAffected() == 0 {
+		if _, err := r.GetTicketType(ctx, ticket.ID); err != nil {
+			return err
+		}
 		return domain.E(domain.ErrConflict, "quantity cannot be lower than the number already sold")
 	}
 	return nil
@@ -243,16 +247,4 @@ func likeContains(s string) string {
 	s = strings.ReplaceAll(s, `%`, `\%`)
 	s = strings.ReplaceAll(s, `_`, `\_`)
 	return "%" + s + "%"
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	digits := []byte{}
-	for n > 0 {
-		digits = append([]byte{byte('0' + n%10)}, digits...)
-		n /= 10
-	}
-	return string(digits)
 }

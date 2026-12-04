@@ -1,6 +1,6 @@
 # Architecture
 
-The API is a Go service. HTTP handlers do not talk to PostgreSQL. They call application services, and those services call a store interface.
+The API is a Go service. HTTP handlers do not talk to PostgreSQL. They call application services, and those services call a store interface. The store runs SQL through [pgx](https://github.com/jackc/pgx). There is no ORM.
 
 ```
 cmd/api            process startup, migrations, demo seed

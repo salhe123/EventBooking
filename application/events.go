@@ -71,12 +71,12 @@ func (s *EventService) Get(ctx context.Context, actor *domain.Actor, id uuid.UUI
 }
 
 func (s *EventService) Create(ctx context.Context, actor domain.Actor, in EventInput) (domain.Event, error) {
-	orgID, err := approvedOrganizerID(actor)
-	if err != nil && actor.Role != domain.RoleAdmin {
-		return domain.Event{}, err
-	}
 	if actor.Role == domain.RoleAdmin {
 		return domain.Event{}, domain.E(domain.ErrValidation, "create the event as the organizer who will own it")
+	}
+	orgID, err := approvedOrganizerID(actor)
+	if err != nil {
+		return domain.Event{}, err
 	}
 	if err := validateEvent(in); err != nil {
 		return domain.Event{}, err

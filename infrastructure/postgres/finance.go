@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -116,6 +118,7 @@ func scanStaff(row pgx.Row) (domain.StaffAccount, error) {
 func (r *repo) GetSettings(ctx context.Context) (domain.Settings, error) {
 	var s domain.Settings
 	err := r.q.QueryRow(ctx, `SELECT fee_bps, currency FROM platform_settings WHERE id=1`).Scan(&s.FeeBps, &s.Currency)
+	s.Currency = strings.TrimSpace(s.Currency)
 	return s, mapErr(err, "settings not found")
 }
 
@@ -239,7 +242,7 @@ func (r *repo) ListPayouts(ctx context.Context, organizerID *uuid.UUID, page sha
 		return nil, 0, err
 	}
 	args = append(args, page.Size, page.Offset())
-	query := payoutSelect + where + ` ORDER BY requested_at DESC LIMIT $` + itoa(len(args)-1) + ` OFFSET $` + itoa(len(args))
+	query := payoutSelect + where + ` ORDER BY requested_at DESC LIMIT $` + strconv.Itoa(len(args)-1) + ` OFFSET $` + strconv.Itoa(len(args))
 	rows, err := r.q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

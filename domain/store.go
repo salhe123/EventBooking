@@ -43,7 +43,6 @@ type Store interface {
 	SetBookingStatus(ctx context.Context, id uuid.UUID, status string) error
 
 	CreatePayment(ctx context.Context, payment Payment) error
-	GetPayment(ctx context.Context, id uuid.UUID) (Payment, error)
 	GetPaymentByBooking(ctx context.Context, bookingID uuid.UUID) (Payment, error)
 	LockPayment(ctx context.Context, id uuid.UUID) (Payment, error)
 	SetPaymentStatus(ctx context.Context, id uuid.UUID, status, reason string) error
