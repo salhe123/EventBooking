@@ -122,15 +122,19 @@ func (s *PayoutService) Decide(ctx context.Context, actor domain.Actor, id uuid.
 		return domain.PayoutRequest{}, domain.E(domain.ErrForbidden, "only an administrator can review payouts")
 	}
 	err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
+		preview, err := st.GetPayout(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := st.LockOrganizer(ctx, preview.OrganizerID); err != nil {
+			return err
+		}
 		payout, err := st.LockPayout(ctx, id)
 		if err != nil {
 			return err
 		}
 		if payout.Status != domain.PayoutPending {
 			return domain.E(domain.ErrConflict, "payout request is no longer pending")
-		}
-		if err := st.LockOrganizer(ctx, payout.OrganizerID); err != nil {
-			return err
 		}
 		status := domain.PayoutRejected
 		if approve {
@@ -154,7 +158,7 @@ func (s *PayoutService) Decide(ctx context.Context, actor domain.Actor, id uuid.
 }
 
 func (s *PayoutService) reloadPayout(ctx context.Context, id uuid.UUID) (domain.PayoutRequest, error) {
-	return s.DB.LockPayout(ctx, id)
+	return s.DB.GetPayout(ctx, id)
 }
 
 func balanceFrom(totals domain.MoneyTotals) domain.Balance {

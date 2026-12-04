@@ -92,6 +92,7 @@ func (s *AuthService) Register(ctx context.Context, email, password, fullName, r
 }
 
 func (s *AuthService) Login(ctx context.Context, email, password string) (Session, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
 	user, err := s.DB.GetUserByEmail(ctx, email)
 	if err != nil || !user.IsActive || s.Passwords.Compare(user.PasswordHash, password) != nil {
 		return Session{}, domain.E(domain.ErrUnauthorized, "invalid email or password")

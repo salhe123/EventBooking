@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"strings"
 
 	"github.com/salhe123/EventBooking/domain"
 	"golang.org/x/crypto/bcrypt"
@@ -23,7 +24,7 @@ func randomCode(prefix string, nBytes int) (string, error) {
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}
-	return prefix + stringsToUpper(hex.EncodeToString(buf)), nil
+	return prefix + strings.ToUpper(hex.EncodeToString(buf)), nil
 }
 
 func randomToken() (string, error) {
@@ -32,14 +33,4 @@ func randomToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(buf), nil
-}
-
-func stringsToUpper(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'a' && c <= 'z' {
-			b[i] = c - 32
-		}
-	}
-	return string(b)
 }

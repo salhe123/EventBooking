@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -94,8 +95,14 @@ func bookingScope(actor domain.Actor) (string, []any) {
 	case domain.RoleAdmin:
 		return "", nil
 	case domain.RoleOrganizer:
+		if actor.OrganizerID == nil {
+			return `WHERE false`, nil
+		}
 		return `WHERE b.event_id IN (SELECT id FROM events WHERE organizer_id=$1)`, []any{actor.OrganizerID.String()}
 	case domain.RolePOS:
+		if actor.StaffID == nil {
+			return `WHERE false`, nil
+		}
 		return `WHERE b.pos_account_id=$1`, []any{actor.StaffID.String()}
 	default:
 		return `WHERE b.attendee_id=$1`, []any{actor.UserID.String()}
@@ -253,10 +260,19 @@ func ticketScope(actor domain.Actor) (string, []any) {
 	case domain.RoleAdmin:
 		return "", nil
 	case domain.RoleOrganizer:
+		if actor.OrganizerID == nil {
+			return `WHERE false`, nil
+		}
 		return `WHERE e.organizer_id=$1`, []any{actor.OrganizerID.String()}
 	case domain.RolePOS:
+		if actor.StaffID == nil {
+			return `WHERE false`, nil
+		}
 		return `WHERE b.pos_account_id=$1`, []any{actor.StaffID.String()}
 	case domain.RoleScanner:
+		if actor.StaffID == nil {
+			return `WHERE false`, nil
+		}
 		return `WHERE t.event_id IN (SELECT event_id FROM staff_event_assignments WHERE staff_account_id=$1)`, []any{actor.StaffID.String()}
 	default:
 		return `WHERE t.attendee_id=$1`, []any{actor.UserID.String()}
@@ -309,10 +325,10 @@ func (r *repo) CreateCheckIn(ctx context.Context, checkIn domain.CheckIn) error 
 		checkIn.ID.String(), checkIn.TicketID.String(), checkIn.ScannerAccountID.String(), checkIn.EventID.String(), checkIn.CheckedInAt)
 	if err != nil {
 		mapped := mapErr(err, "check-in not found")
-		if mapped != err {
+		if errors.Is(mapped, domain.ErrConflict) {
 			return domain.E(domain.ErrConflict, "ticket was already checked in")
 		}
-		return err
+		return mapped
 	}
 	return nil
 }

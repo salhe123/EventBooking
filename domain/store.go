@@ -77,6 +77,7 @@ type Store interface {
 	GetPayoutAccount(ctx context.Context, id uuid.UUID) (PayoutAccount, error)
 
 	CreatePayout(ctx context.Context, request PayoutRequest) error
+	GetPayout(ctx context.Context, id uuid.UUID) (PayoutRequest, error)
 	LockPayout(ctx context.Context, id uuid.UUID) (PayoutRequest, error)
 	ListPayouts(ctx context.Context, organizerID *uuid.UUID, page shared.Page) ([]PayoutRequest, int, error)
 	SetPayoutStatus(ctx context.Context, id uuid.UUID, status string, reviewer uuid.UUID, note string) error

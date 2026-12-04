@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -59,15 +60,15 @@ func (s *SalesService) GetBooking(ctx context.Context, actor domain.Actor, id uu
 	}
 	detail := domain.BookingDetail{Booking: booking, Items: items, Tickets: []domain.Ticket{}}
 	payment, err := s.DB.GetPaymentByBooking(ctx, id)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return domain.BookingDetail{}, err
+	}
 	if err == nil {
 		detail.Payment = &payment
 	}
 	tickets, err := s.DB.ListTicketsByBooking(ctx, id)
 	if err != nil {
 		return domain.BookingDetail{}, err
-	}
-	if tickets == nil {
-		tickets = []domain.Ticket{}
 	}
 	detail.Tickets = tickets
 	return detail, nil

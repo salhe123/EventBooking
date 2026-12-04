@@ -219,6 +219,10 @@ func (r *repo) CreatePayout(ctx context.Context, request domain.PayoutRequest) e
 	return err
 }
 
+func (r *repo) GetPayout(ctx context.Context, id uuid.UUID) (domain.PayoutRequest, error) {
+	return scanPayout(r.q.QueryRow(ctx, payoutSelect+` WHERE id=$1`, id.String()))
+}
+
 func (r *repo) LockPayout(ctx context.Context, id uuid.UUID) (domain.PayoutRequest, error) {
 	return scanPayout(r.q.QueryRow(ctx, payoutSelect+` WHERE id=$1 FOR UPDATE`, id.String()))
 }
