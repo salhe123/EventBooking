@@ -1,6 +1,11 @@
 package shared
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
+
+const mathMax = int64(math.MaxInt64)
 
 func TestPlatformFee(t *testing.T) {
 	fee, err := PlatformFee(10000, 500)
@@ -16,6 +21,16 @@ func TestPlatformFee(t *testing.T) {
 	}
 	if _, err = PlatformFee(-1, 500); err == nil {
 		t.Fatal("expected error for negative gross")
+	}
+}
+
+func TestAdd(t *testing.T) {
+	sum, err := Add(40, 2)
+	if err != nil || sum != 42 {
+		t.Fatalf("sum=%d err=%v", sum, err)
+	}
+	if _, err = Add(mathMax, 1); err == nil {
+		t.Fatal("expected overflow")
 	}
 }
 

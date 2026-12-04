@@ -407,10 +407,10 @@ func (s *SalesService) reserve(ctx context.Context, st domain.Store, event domai
 		if err != nil {
 			return nil, 0, 0, domain.E(domain.ErrValidation, "ticket total is too large")
 		}
-		if subtotal > 0 && lineTotal > 0 && subtotal > (int64(^uint64(0)>>1)-lineTotal) {
+		subtotal, err = shared.Add(subtotal, lineTotal)
+		if err != nil {
 			return nil, 0, 0, domain.E(domain.ErrValidation, "ticket total is too large")
 		}
-		subtotal += lineTotal
 		if err := st.SetSoldQuantity(ctx, ticket.ID, ticket.SoldQuantity+line.Quantity); err != nil {
 			return nil, 0, 0, err
 		}

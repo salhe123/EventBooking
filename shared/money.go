@@ -14,6 +14,17 @@ func PlatformFee(gross int64, bps int) (int64, error) {
 	return gross * int64(bps) / 10000, nil
 }
 
+// Add sums two minor-unit amounts and rejects overflow.
+func Add(left, right int64) (int64, error) {
+	if right > 0 && left > math.MaxInt64-right {
+		return 0, errMoney
+	}
+	if right < 0 && left < math.MinInt64-right {
+		return 0, errMoney
+	}
+	return left + right, nil
+}
+
 // LineTotal multiplies a unit price by a quantity without overflowing.
 func LineTotal(unitCents int64, quantity int) (int64, error) {
 	if unitCents < 0 || quantity <= 0 {
