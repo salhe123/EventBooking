@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: event
+      POSTGRES_PASSWORD: event
+      POSTGRES_DB: eventbooking
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U event -d eventbooking"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://event:event@postgres:5432/eventbooking?sslmode=disable
+      # Development only. Replace this before any shared deployment.
+      JWT_SECRET: development-only-change-me
+      HTTP_ADDR: ":8080"
+      APP_ENV: development
+      CORS_ORIGIN: "*"
+      ADMIN_EMAIL: admin@brothers.test
+      ADMIN_PASSWORD: Password123!
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

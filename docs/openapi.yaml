@@ -1,0 +1,477 @@
+openapi: 3.0.3
+info:
+  title: EventBooking API
+  version: 0.1.0
+  description: |
+    Ticket sales API. Money fields are integer minor units (`*_cents`) in ETB.
+    A price of ETB 500.00 is `50000`. The platform fee is taken from the organizer,
+    not added to the customer total. Send `Authorization: Bearer <token>` on protected routes.
+    Paths also accept a trailing slash.
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: auth
+  - name: events
+  - name: sales
+  - name: tickets
+  - name: payouts
+  - name: admin
+paths:
+  /health:
+    get:
+      summary: Liveness check
+      responses:
+        "200":
+          description: API is up
+  /api/docs/openapi.yaml:
+    get:
+      summary: This document
+      responses:
+        "200":
+          description: OpenAPI YAML
+  /api/auth/register:
+    post:
+      tags: [auth]
+      summary: Register an attendee or organizer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, full_name, role]
+              properties:
+                email: {type: string}
+                password: {type: string, minLength: 8}
+                full_name: {type: string}
+                role: {type: string, enum: [attendee, organizer]}
+                display_name: {type: string}
+      responses:
+        "201": {description: Created user}
+        "409": {description: Email already registered}
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: Exchange email and password for a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string}
+                password: {type: string}
+      responses:
+        "200":
+          description: Token and profile
+        "401": {description: Invalid credentials}
+  /api/auth/me:
+    get:
+      tags: [auth]
+      security: [{bearer: []}]
+      summary: Current user
+      responses:
+        "200": {description: Profile}
+    patch:
+      tags: [auth]
+      security: [{bearer: []}]
+      summary: Update full name
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name: {type: string}
+      responses:
+        "200": {description: Updated profile}
+  /api/events:
+    get:
+      tags: [events]
+      summary: Published events
+      parameters:
+        - {in: query, name: q, schema: {type: string}}
+        - {in: query, name: category, schema: {type: string, enum: [concert, conference, workshop, sports, other]}}
+        - {in: query, name: from, schema: {type: string, format: date-time}}
+        - {in: query, name: to, schema: {type: string, format: date-time}}
+        - {in: query, name: page, schema: {type: integer}}
+        - {in: query, name: page_size, schema: {type: integer}}
+      responses:
+        "200": {description: Page of events}
+    post:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Create a draft event (approved organizer)
+      responses:
+        "201": {description: Event}
+  /api/events/{id}:
+    get:
+      tags: [events]
+      summary: Event detail. Drafts are visible to the owner and administrators.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Event}
+        "404": {description: Not found}
+    patch:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Update an event
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Event}
+  /api/events/{id}/publish:
+    post:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Publish a draft that has at least one ticket type
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Published event}
+  /api/events/{id}/cancel:
+    post:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Cancel an event
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Cancelled event}
+  /api/events/{id}/ticket-types:
+    get:
+      tags: [events]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Ticket types}
+    post:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Add a ticket type
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "201": {description: Ticket type}
+  /api/ticket-types/{id}:
+    patch:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Update a ticket type. Quantity cannot drop below sold.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Ticket type}
+  /api/bookings:
+    get:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Bookings visible to the caller
+      responses:
+        "200": {description: Page of bookings}
+    post:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Reserve tickets for an online booking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Sale"
+      responses:
+        "201": {description: Pending booking}
+        "409": {description: Sold out or sales closed}
+  /api/bookings/{id}:
+    get:
+      tags: [sales]
+      security: [{bearer: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Booking, items, payment, and tickets}
+  /api/bookings/{id}/payments:
+    post:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Start the simulated payment. Repeating the call returns the same payment.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "201": {description: Payment}
+  /api/payments/{id}/simulate:
+    post:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Finish a simulated payment. success is idempotent. failure releases the reserved tickets.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outcome]
+              properties:
+                outcome: {type: string, enum: [success, failure]}
+      responses:
+        "200": {description: Booking detail}
+  /api/pos/sales:
+    get:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Cash sales recorded by this point of sale
+      responses:
+        "200": {description: Page of sales}
+    post:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Record a cash sale and issue tickets immediately
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Sale"
+      responses:
+        "201": {description: Confirmed sale}
+  /api/tickets:
+    get:
+      tags: [tickets]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: Tickets visible to the caller}
+  /api/tickets/{id}:
+    get:
+      tags: [tickets]
+      security: [{bearer: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Ticket}
+  /api/tickets/{id}/qr:
+    get:
+      tags: [tickets]
+      security: [{bearer: []}]
+      summary: PNG QR code. The code contains only the ticket public token.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: PNG image
+          content:
+            image/png: {}
+  /api/tickets/validate:
+    post:
+      tags: [tickets]
+      security: [{bearer: []}]
+      summary: Scanner check-in. A second scan returns valid=false and reason=already_used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, description: Public token or ticket number}
+      responses:
+        "200": {description: Validation result}
+  /api/events/{id}/attendance:
+    get:
+      tags: [tickets]
+      security: [{bearer: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Check-ins}
+  /api/organizer/events:
+    get:
+      tags: [events]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: Events owned by the organizer}
+  /api/organizer/balance:
+    get:
+      tags: [payouts]
+      security: [{bearer: []}]
+      summary: Available balance is gross sales minus fees, approved payouts, and pending requests
+      responses:
+        "200": {description: Balance}
+  /api/organizer/payout-accounts:
+    get:
+      tags: [payouts]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: Accounts}
+    post:
+      tags: [payouts]
+      security: [{bearer: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label, account_name, account_number, bank_name]
+              properties:
+                label: {type: string}
+                account_name: {type: string}
+                account_number: {type: string}
+                bank_name: {type: string}
+      responses:
+        "201": {description: Account}
+  /api/organizer/payouts:
+    get:
+      tags: [payouts]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: Payout requests}
+    post:
+      tags: [payouts]
+      security: [{bearer: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payout_account_id, amount_cents]
+              properties:
+                payout_account_id: {type: string, format: uuid}
+                amount_cents: {type: integer, format: int64}
+      responses:
+        "201": {description: Pending payout}
+        "409": {description: Amount is above the available balance}
+  /api/organizer/staff:
+    get:
+      tags: [events]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: POS and scanner accounts}
+    post:
+      tags: [events]
+      security: [{bearer: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, email, password, full_name]
+              properties:
+                kind: {type: string, enum: [pos, scanner]}
+                email: {type: string}
+                password: {type: string}
+                full_name: {type: string}
+                event_ids: {type: array, items: {type: string, format: uuid}}
+      responses:
+        "201": {description: Staff account}
+  /api/organizer/staff/{id}/events:
+    post:
+      tags: [events]
+      security: [{bearer: []}]
+      summary: Replace the events assigned to a staff account
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Staff account}
+  /api/dashboard:
+    get:
+      tags: [admin]
+      security: [{bearer: []}]
+      summary: Role-specific dashboard
+      responses:
+        "200": {description: Dashboard}
+  /api/admin/organizers:
+    get:
+      tags: [admin]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: Organizers}
+  /api/admin/organizers/{id}/approve:
+    post:
+      tags: [admin]
+      security: [{bearer: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Approved organizer}
+  /api/admin/organizers/{id}/reject:
+    post:
+      tags: [admin]
+      security: [{bearer: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Rejected organizer}
+  /api/admin/events:
+    get:
+      tags: [admin]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: All events}
+  /api/admin/payouts:
+    get:
+      tags: [admin]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: All payout requests}
+  /api/admin/payouts/{id}/approve:
+    post:
+      tags: [admin]
+      security: [{bearer: []}]
+      summary: Approve a pending payout and debit the ledger. A second approval is rejected.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Approved payout}
+        "409": {description: Payout is no longer pending}
+  /api/admin/payouts/{id}/reject:
+    post:
+      tags: [admin]
+      security: [{bearer: []}]
+      summary: Reject a pending payout. The organizer balance is not reduced.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Rejected payout}
+  /api/admin/settings:
+    get:
+      tags: [admin]
+      security: [{bearer: []}]
+      responses:
+        "200": {description: Platform settings}
+    patch:
+      tags: [admin]
+      security: [{bearer: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fee_bps: {type: integer, description: Basis points. 500 is 5 percent.}
+      responses:
+        "200": {description: Updated settings}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Sale:
+      type: object
+      required: [event_id, items]
+      properties:
+        event_id: {type: string, format: uuid}
+        items:
+          type: array
+          items:
+            type: object
+            required: [ticket_type_id, quantity]
+            properties:
+              ticket_type_id: {type: string, format: uuid}
+              quantity: {type: integer, minimum: 1}
