@@ -12,7 +12,7 @@ docker compose up --build
 
 The API listens on `http://localhost:8080`. PostgreSQL is on port 5432. The Compose JWT secret is for local development only.
 
-Open `http://localhost:8080/health` and `http://localhost:8080/api/docs/openapi.yaml`. That address is the OpenAPI 3 contract. There is no Swagger UI page.
+Open `http://localhost:8080/swagger/` to try the API in Swagger UI. The raw contract is `http://localhost:8080/api/docs/openapi.yaml`.
 
 Load the demo event after the API is up:
 

@@ -9,6 +9,7 @@ import (
 	"github.com/salhe123/EventBooking/application"
 	"github.com/salhe123/EventBooking/domain"
 	qr "github.com/salhe123/EventBooking/infrastructure/qrcode"
+	"github.com/swaggest/swgui/v5emb"
 )
 
 type API struct {
@@ -91,7 +92,16 @@ func (a *API) Router() *gin.Engine {
 // Handler serves the API and accepts the same path with or without a trailing slash.
 func (a *API) Handler() http.Handler {
 	engine := a.Router()
+	ui := v5emb.New("EventBooking API", "/api/docs/openapi.yaml", "/swagger/")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/swagger" {
+			http.Redirect(w, r, "/swagger/", http.StatusTemporaryRedirect)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/swagger/") {
+			ui.ServeHTTP(w, r)
+			return
+		}
 		if len(r.URL.Path) > 1 && strings.HasSuffix(r.URL.Path, "/") {
 			clone := r.Clone(r.Context())
 			clone.URL.Path = strings.TrimRight(r.URL.Path, "/")

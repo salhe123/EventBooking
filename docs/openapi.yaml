@@ -7,7 +7,7 @@ info:
     A price of ETB 500.00 is `50000`. The platform fee is taken from the organizer,
     not added to the customer total. Send `Authorization: Bearer <token>` on protected routes.
     Paths also accept a trailing slash.
-    This file is the OpenAPI 3 contract. The API does not serve a Swagger UI page.
+    Open Swagger UI at /swagger/. This file is the contract that page loads.
 servers:
   - url: http://localhost:8080
 tags:
