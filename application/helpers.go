@@ -5,10 +5,27 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/salhe123/EventBooking/domain"
 	"golang.org/x/crypto/bcrypt"
 )
+
+var (
+	timingOnce sync.Once
+	timingHash string
+)
+
+func passwordTimingHash() string {
+	timingOnce.Do(func() {
+		hash, err := bcrypt.GenerateFromPassword([]byte("not-a-real-password"), bcrypt.DefaultCost)
+		if err != nil {
+			panic(err)
+		}
+		timingHash = string(hash)
+	})
+	return timingHash
+}
 
 func bcryptHash(password string) (string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)

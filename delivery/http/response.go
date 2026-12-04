@@ -52,6 +52,17 @@ func writePage(c *gin.Context, page shared.Page, total int, data any) {
 	c.JSON(200, gin.H{"data": data, "page": page.Number, "page_size": page.Size, "total": total})
 }
 
+func bindOptional(c *gin.Context, dest any) bool {
+	if c.Request.ContentLength == 0 {
+		return true
+	}
+	if err := c.ShouldBindJSON(dest); err != nil {
+		fail(c, 400, "validation", "request body must be JSON")
+		return false
+	}
+	return true
+}
+
 func parseTimeQuery(value string) (*time.Time, error) {
 	if value == "" {
 		return nil, nil

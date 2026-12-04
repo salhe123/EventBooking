@@ -694,7 +694,9 @@ func (a *API) decidePayout(c *gin.Context, approve bool) {
 	var req struct {
 		Note string `json:"note"`
 	}
-	_ = c.ShouldBindJSON(&req)
+	if !bindOptional(c, &req) {
+		return
+	}
 	item, err := a.payouts.Decide(c.Request.Context(), actor, id, approve, req.Note)
 	if err != nil {
 		writeError(c, err)
@@ -806,7 +808,9 @@ func (a *API) reviewOrganizer(c *gin.Context, approve bool) {
 	var req struct {
 		Note string `json:"note"`
 	}
-	_ = c.ShouldBindJSON(&req)
+	if !bindOptional(c, &req) {
+		return
+	}
 	item, err := a.admin.ReviewOrganizer(c.Request.Context(), actor, id, approve, req.Note)
 	if err != nil {
 		writeError(c, err)

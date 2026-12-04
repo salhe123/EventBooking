@@ -79,7 +79,12 @@ func (r *repo) ReplaceStaffEvents(ctx context.Context, staffID uuid.UUID, eventI
 	if _, err := r.q.Exec(ctx, `DELETE FROM staff_event_assignments WHERE staff_account_id=$1`, staffID.String()); err != nil {
 		return err
 	}
+	seen := map[uuid.UUID]struct{}{}
 	for _, eventID := range eventIDs {
+		if _, ok := seen[eventID]; ok {
+			continue
+		}
+		seen[eventID] = struct{}{}
 		if _, err := r.q.Exec(ctx, `INSERT INTO staff_event_assignments (staff_account_id, event_id) VALUES ($1,$2)`, staffID.String(), eventID.String()); err != nil {
 			return err
 		}

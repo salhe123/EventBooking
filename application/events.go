@@ -35,6 +35,7 @@ type TicketTypeInput struct {
 }
 
 func (s *EventService) ListPublished(ctx context.Context, filter domain.EventFilter, page shared.Page) ([]domain.Event, int, error) {
+	filter.Query = strings.TrimSpace(filter.Query)
 	filter.Category = strings.ToLower(strings.TrimSpace(filter.Category))
 	if filter.Category != "" {
 		var err error
@@ -210,7 +211,7 @@ func (s *EventService) CreateTicketType(ctx context.Context, actor domain.Actor,
 		MaxPerPurchase: in.MaxPerPurchase,
 	}
 	if err := s.DB.CreateTicketType(ctx, ticket); err != nil {
-		if strings.Contains(err.Error(), "already exists") {
+		if errorsIsConflict(err) {
 			return domain.TicketType{}, domain.E(domain.ErrConflict, "this event already has a ticket type with that name")
 		}
 		return domain.TicketType{}, err
@@ -262,13 +263,13 @@ func (s *EventService) CreateStaff(ctx context.Context, actor domain.Actor, kind
 	if email == "" || len(password) < 8 || len(fullName) < 2 {
 		return domain.StaffAccount{}, domain.E(domain.ErrValidation, "email, password of 8 characters, and full name are required")
 	}
+	hash, err := bcryptHash(password)
+	if err != nil {
+		return domain.StaffAccount{}, err
+	}
 	var created domain.StaffAccount
 	err = s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
 		if err := s.eventsBelongTo(ctx, st, orgID, eventIDs); err != nil {
-			return err
-		}
-		hash, err := bcryptHash(password)
-		if err != nil {
 			return err
 		}
 		user := domain.User{
