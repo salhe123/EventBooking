@@ -9,13 +9,14 @@ export function AdminPage() {
       <div className="heading">
         <h1>Administration</h1>
         <div className="tabs">
-          {["overview", "organizers", "payouts", "ledger"].map((item) => (
+          {["overview", "organizers", "events", "payouts", "ledger"].map((item) => (
             <button key={item} type="button" className={tab === item ? "on" : "ghost"} onClick={() => setTab(item)}>{item}</button>
           ))}
         </div>
       </div>
       {tab === "overview" && <Overview />}
       {tab === "organizers" && <Organizers />}
+      {tab === "events" && <Events />}
       {tab === "payouts" && <Payouts />}
       {tab === "ledger" && <Ledger />}
     </section>
@@ -105,6 +106,27 @@ function Organizers() {
           )}
         </article>
       ))}
+    </div>
+  )
+}
+
+function Events() {
+  const [rows, setRows] = useState([])
+  const [error, setError] = useState("")
+  useEffect(() => {
+    api("/api/admin/events").then((page) => setRows(page.data || [])).catch((err) => setError(err.message))
+  }, [])
+  return (
+    <div className="stack">
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {rows.map((event) => (
+        <article key={event.id} className="card">
+          <span className="pill">{event.status}</span>
+          <h2>{event.title}</h2>
+          <p className="muted">{event.venue} · {when(event.starts_at)} · {event.tickets_remaining} left</p>
+        </article>
+      ))}
+      {rows.length === 0 && !error && <p className="muted">No events yet.</p>}
     </div>
   )
 }
