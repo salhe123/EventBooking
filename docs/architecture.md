@@ -9,6 +9,7 @@ application        booking, payment, check-in, and payout rules
 domain             entities and the store interface
 infrastructure     PostgreSQL, bcrypt, JWT, QR PNG
 migrations         SQL applied in filename order
+web                React client for the five roles
 ```
 
 ## Money

@@ -2,7 +2,7 @@
 
 Go API for publishing events, selling tickets online and at a point of sale, checking guests in with a QR token, and paying organizers out of a ledger.
 
-The React client is not in this repository yet. This service is the backend: authentication, inventory, payments, check-in, and payouts.
+The React client in `web/` covers attendee checkout, organizer events and payouts, point of sale, QR check-in, and administration.
 
 ## Run with Docker
 
@@ -13,13 +13,13 @@ docker compose up --build
 docker compose exec api /api seed
 ```
 
-The API listens on `http://localhost:8080`. PostgreSQL data stays in the `pgdata` volume. The Compose JWT secret is for local development only.
+The API listens on `http://localhost:8080`. The React client listens on `http://localhost:3000` and proxies API calls to that service. PostgreSQL data stays in the `pgdata` volume. The Compose JWT secret is for local development only.
 
 On startup the API applies SQL migrations and creates the administrator from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when that email is new. Sample events and users come from the seed command.
 
 Open `http://localhost:8080/swagger/` to try the API. The raw contract is `http://localhost:8080/api/docs/openapi.yaml`. Login is stateless: the client keeps the JWT and drops it to log out.
 
-The React client is not in this repository yet. Compose starts the API and PostgreSQL.
+Compose starts PostgreSQL, the API, and the React client.
 
 ## Run locally
 
@@ -30,8 +30,16 @@ cp .env.example .env
 # start Postgres, then:
 set -a && source .env && set +a
 go run ./cmd/api
-go run ./cmd/api seed
 ```
+
+In another terminal, seed the demo and start the client:
+
+```bash
+go run ./cmd/api seed
+cd web && npm install && npm run dev
+```
+
+The Vite dev server is `http://localhost:3000` and forwards `/api` to the API.
 
 `make test` runs the unit tests. `make integration` starts a disposable PostgreSQL 16 container with Docker and checks inventory, check-in, and payout races. If Docker is Colima, point the test runner at its socket first:
 

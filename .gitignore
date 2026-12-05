@@ -6,3 +6,5 @@ bin/
 coverage.out
 tmp/
 vendor/
+web/node_modules/
+web/dist/

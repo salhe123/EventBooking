@@ -10,7 +10,7 @@ description: >-
 
 Money is integer cents. ETB 500.00 is `50000`. Never use floating point for prices, fees, or payouts.
 
-Repositories in `infrastructure/postgres` use GORM. HTTP handlers call application services. Services call the `domain.Store` interface. Schema changes stay in `migrations`; do not switch those constraints to AutoMigrate.
+Repositories in `infrastructure/postgres` use GORM. HTTP handlers call application services. Services call the `domain.Store` interface. Schema changes stay in `migrations`; do not switch those constraints to AutoMigrate. The React client lives in `web/` and calls the HTTP API. Money on that client stays in integer cents until it is shown as birr.
 
 ## Where to change things
 

@@ -1,0 +1,110 @@
+:root {
+  color: #241c16;
+  background: #f4efe6;
+  font-family: Figtree, sans-serif;
+  --ink: #241c16;
+  --muted: #6f6256;
+  --line: #e3d6c6;
+  --card: #fffaf3;
+  --accent: #b8431f;
+  --accent-ink: #fff8f3;
+  --pine: #1d6b45;
+  --bad: #8d2b2b;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: inherit; }
+
+.app { min-height: 100vh; }
+.top {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1rem 1.5rem;
+  background: #241c16;
+  color: #f6f0e6;
+}
+.brand { font-family: Fraunces, serif; font-size: 1.4rem; text-decoration: none; }
+.top nav { display: flex; gap: 1rem; flex: 1; }
+.top a { text-decoration: none; }
+.top a.active { color: #f0b48a; }
+.account { display: flex; align-items: center; gap: 0.75rem; }
+main { width: min(1100px, calc(100% - 2rem)); margin: 0 auto; padding: 2rem 0 4rem; }
+h1, h2 { font-family: Fraunces, serif; font-weight: 560; margin: 0 0 0.4rem; }
+h1 { font-size: 2.6rem; line-height: 1.05; }
+p { margin: 0.2rem 0; }
+.muted { color: var(--muted); }
+.eyebrow { letter-spacing: 0.14em; text-transform: uppercase; font-size: 0.75rem; color: var(--accent); margin: 0; }
+
+.heading, .row, .actions, .filters, .tabs { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.heading { margin-bottom: 1.25rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; }
+.split { display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 1rem; align-items: start; }
+.stack { display: grid; gap: 0.8rem; }
+.narrow { width: min(560px, 100%); }
+.event { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 1.5rem; align-items: start; }
+
+.card, .ticket {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 1rem 1.1rem;
+}
+.ticket {
+  display: block;
+  text-decoration: none;
+  background:
+    radial-gradient(circle at left, transparent 10px, var(--card) 11px),
+    linear-gradient(#f7e7d4, #f7e7d4) left / 12px 100% no-repeat,
+    var(--card);
+  padding-left: 1.4rem;
+}
+.ticket.wide { display: flex; gap: 1rem; align-items: center; }
+.ticket.wide > div { min-width: 0; flex: 1; }
+.ticket img { width: 132px; height: 132px; background: white; border-radius: 8px; }
+.pill { display: inline-block; border-radius: 999px; padding: 0.15rem 0.55rem; background: #f3e1d2; font-size: 0.8rem; }
+.token { font-family: ui-monospace, monospace; font-size: 0.82rem; word-break: break-all; }
+
+.form { display: grid; gap: 0.75rem; }
+label, fieldset { display: grid; gap: 0.3rem; }
+fieldset { border: 0; padding: 0; }
+input, select, textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+}
+textarea { min-height: 90px; }
+.check { grid-template-columns: auto 1fr; align-items: center; }
+button, .ghost {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.7rem 1rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+button.ghost, .ghost { background: transparent; color: inherit; border: 1px solid currentColor; }
+button.on { background: var(--ink); color: #f6f0e6; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+.top .ghost { color: #f6f0e6; }
+.notice { padding: 0.75rem 0.9rem; border-radius: 12px; background: #fff4d8; }
+.notice.error { background: #fde4e0; color: var(--bad); }
+.card.ok { outline: 2px solid var(--pine); }
+.card.bad { outline: 2px solid var(--bad); }
+.total { font-family: Fraunces, serif; font-size: 1.4rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 0.9rem; display: grid; gap: 0.3rem; }
+.stat span { color: var(--muted); font-size: 0.85rem; }
+.inline { grid-template-columns: 1fr 8rem 6rem auto; align-items: end; }
+.form.inline { grid-template-columns: 12rem auto 1fr; }
+
+@media (max-width: 800px) {
+  .top { align-items: flex-start; flex-wrap: wrap; }
+  .split, .event, .inline, .form.inline { grid-template-columns: 1fr; }
+  h1 { font-size: 2.1rem; }
+  .ticket.wide { align-items: flex-start; }
+}
