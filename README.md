@@ -2,7 +2,7 @@
 
 Go API for publishing events, selling tickets online and at a point of sale, checking guests in with a QR token, and paying organizers out of a ledger.
 
-The React client in `web/` covers attendee checkout, organizer events and payouts, point of sale, QR check-in, and administration.
+`backend/` is the Go API. `frontend/` is the React client for attendee checkout, organizer events and payouts, point of sale, QR check-in, and administration.
 
 ## Run with Docker
 
@@ -26,6 +26,7 @@ Compose starts PostgreSQL, the API, and the React client.
 Go 1.25 or newer, and PostgreSQL 16.
 
 ```bash
+cd backend
 cp .env.example .env
 # start Postgres, then:
 set -a && source .env && set +a
@@ -35,13 +36,13 @@ go run ./cmd/api
 In another terminal, seed the demo and start the client:
 
 ```bash
-go run ./cmd/api seed
-cd web && npm install && npm run dev
+cd backend && go run ./cmd/api seed
+cd frontend && npm install && npm run dev
 ```
 
 The Vite dev server is `http://localhost:3000` and forwards `/api` to the API.
 
-`make test` runs the unit tests. `make integration` starts a disposable PostgreSQL 16 container with Docker and checks inventory, check-in, and payout races. If Docker is Colima, point the test runner at its socket first:
+From `backend/`, `make test` runs the unit tests. `make integration` starts a disposable PostgreSQL 16 container with Docker and checks inventory, check-in, and payout races. If Docker is Colima, point the test runner at its socket first:
 
 ```bash
 export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
@@ -72,7 +73,7 @@ A pending payout reduces the available balance. Rejecting it does not post a led
 
 An administrator reads every organizer balance at `GET /api/admin/balances`. `GET /api/admin/ledger` returns the same ledger, optionally filtered with `organizer_id`. Organizers still see only their own lines at `GET /api/organizer/ledger`.
 
-See [docs/architecture.md](docs/architecture.md) for the layout.
+See [backend/docs/architecture.md](backend/docs/architecture.md) for the layout.
 
 ## Database
 

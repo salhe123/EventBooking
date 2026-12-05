@@ -3,13 +3,13 @@
 The API is a Go service. HTTP handlers do not talk to PostgreSQL. They call application services, and those services call a store interface. The store uses [GORM](https://gorm.io) against PostgreSQL. Schema changes stay in SQL migrations so the inventory checks, foreign keys, and ledger uniqueness rules remain explicit. Swagger UI is served at `/swagger/` from the OpenAPI file.
 
 ```
-cmd/api            process startup, migrations, demo seed
-delivery/http      Gin routes split by auth, events, sales, payouts, and admin
-application        booking, payment, check-in, and payout rules
-domain             entities and the store interface
-infrastructure     PostgreSQL, bcrypt, JWT, QR PNG
-migrations         SQL applied in filename order
-web                React client for the five roles
+backend/cmd/api            process startup, migrations, demo seed
+backend/delivery/http      Gin routes split by auth, events, sales, payouts, and admin
+backend/application        booking, payment, check-in, and payout rules
+backend/domain             entities and the store interface
+backend/infrastructure     PostgreSQL, bcrypt, JWT, QR PNG
+backend/migrations         SQL applied in filename order
+frontend                   React client for the five roles
 ```
 
 ## Money

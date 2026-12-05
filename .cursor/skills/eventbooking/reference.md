@@ -43,4 +43,4 @@ Demo password for every seeded account: `Password123!`
 | pos@brothers.test | pos |
 | scanner@brothers.test | scanner |
 
-`make test` runs unit tests. `make integration` needs Docker and checks the last ticket, double check-in, repeated payment success, and payout limits.
+From `backend/`, `make test` runs unit tests. `make integration` needs Docker and checks the last ticket, double check-in, repeated payment success, and payout limits.
