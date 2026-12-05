@@ -429,6 +429,25 @@ paths:
       security: [{bearer: []}]
       responses:
         "200": {description: Organizers}
+  /api/admin/balances:
+    get:
+      tags: [admin]
+      security: [{bearer: []}]
+      summary: Available balance of every organizer, calculated from the ledger
+      responses:
+        "200": {description: Page of organizer balances}
+        "403": {description: Administrator access is required}
+  /api/admin/ledger:
+    get:
+      tags: [admin]
+      security: [{bearer: []}]
+      summary: Ledger lines for every organizer, or one organizer when organizer_id is set
+      parameters:
+        - {in: query, name: organizer_id, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Page of ledger lines}
+        "403": {description: Administrator access is required}
+        "404": {description: Organizer was not found}
   /api/admin/organizers/{id}/approve:
     post:
       tags: [admin]

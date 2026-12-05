@@ -80,6 +80,8 @@ func (a *API) Router() *gin.Engine {
 	authd.POST("/organizer/staff/:id/events", a.assignStaff)
 	authd.GET("/dashboard", a.dashboard)
 	authd.GET("/admin/organizers", a.listOrganizers)
+	authd.GET("/admin/balances", a.adminBalances)
+	authd.GET("/admin/ledger", a.adminLedger)
 	authd.POST("/admin/organizers/:id/approve", a.approveOrganizer)
 	authd.POST("/admin/organizers/:id/reject", a.rejectOrganizer)
 	authd.GET("/admin/events", a.myEvents)
@@ -830,6 +832,43 @@ func (a *API) listOrganizers(c *gin.Context) {
 		return
 	}
 	writePage(c, page, total, items)
+}
+
+func (a *API) adminBalances(c *gin.Context) {
+	actor, ok := mustActor(c)
+	if !ok {
+		return
+	}
+	page := pageQuery(c)
+	items, total, err := a.admin.Balances(c.Request.Context(), actor, page)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	writePage(c, page, total, items)
+}
+
+func (a *API) adminLedger(c *gin.Context) {
+	actor, ok := mustActor(c)
+	if !ok {
+		return
+	}
+	var organizerID *uuid.UUID
+	if raw := strings.TrimSpace(c.Query("organizer_id")); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			fail(c, 400, "validation", "organizer_id must be a UUID")
+			return
+		}
+		organizerID = &id
+	}
+	page := pageQuery(c)
+	lines, total, err := a.admin.Ledger(c.Request.Context(), actor, organizerID, page)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	writePage(c, page, total, lines)
 }
 
 func (a *API) approveOrganizer(c *gin.Context) { a.reviewOrganizer(c, true) }

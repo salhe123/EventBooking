@@ -248,6 +248,7 @@ type LedgerEntry struct {
 
 type LedgerLine struct {
 	ID              uuid.UUID  `json:"id"`
+	OrganizerID     uuid.UUID  `json:"organizer_id"`
 	EntryType       string     `json:"entry_type"`
 	Direction       string     `json:"direction"`
 	AmountCents     int64      `json:"amount_cents"`
@@ -255,6 +256,14 @@ type LedgerLine struct {
 	BookingID       *uuid.UUID `json:"booking_id,omitempty"`
 	PayoutRequestID *uuid.UUID `json:"payout_request_id,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
+}
+
+// OrganizerBalance is one organizer's ledger position, as an administrator sees it.
+type OrganizerBalance struct {
+	OrganizerID uuid.UUID `json:"organizer_id"`
+	DisplayName string    `json:"display_name"`
+	Status      string    `json:"status"`
+	Balance
 }
 
 type MoneyTotals struct {
@@ -267,6 +276,18 @@ type MoneyTotals struct {
 
 func (m MoneyTotals) Available() int64 {
 	return m.GrossCents - m.FeeCents - m.PayoutCents - m.PendingCents
+}
+
+func (m MoneyTotals) Balance() Balance {
+	return Balance{
+		GrossSalesCents:      m.GrossCents,
+		PlatformFeesCents:    m.FeeCents,
+		NetEarningsCents:     m.GrossCents - m.FeeCents,
+		PendingPayoutsCents:  m.PendingCents,
+		ApprovedPayoutsCents: m.PayoutCents,
+		AvailableCents:       m.Available(),
+		Currency:             CurrencyETB,
+	}
 }
 
 type OrganizerDashboard struct {

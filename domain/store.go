@@ -69,6 +69,8 @@ type Store interface {
 
 	AddLedger(ctx context.Context, entry LedgerEntry) error
 	ListLedger(ctx context.Context, organizerID uuid.UUID, page shared.Page) ([]LedgerLine, int, error)
+	ListAllLedger(ctx context.Context, page shared.Page) ([]LedgerLine, int, error)
+	ListOrganizerBalances(ctx context.Context, page shared.Page) ([]OrganizerBalance, int, error)
 	OrganizerTotals(ctx context.Context, organizerID uuid.UUID) (MoneyTotals, error)
 	CountLedgerForBooking(ctx context.Context, bookingID uuid.UUID) (int, error)
 

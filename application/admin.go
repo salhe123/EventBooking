@@ -26,6 +26,26 @@ func (s *AdminService) ListOrganizers(ctx context.Context, actor domain.Actor, p
 	return s.DB.ListOrganizers(ctx, page)
 }
 
+func (s *AdminService) Balances(ctx context.Context, actor domain.Actor, page shared.Page) ([]domain.OrganizerBalance, int, error) {
+	if err := s.requireAdmin(actor); err != nil {
+		return nil, 0, err
+	}
+	return s.DB.ListOrganizerBalances(ctx, page)
+}
+
+func (s *AdminService) Ledger(ctx context.Context, actor domain.Actor, organizerID *uuid.UUID, page shared.Page) ([]domain.LedgerLine, int, error) {
+	if err := s.requireAdmin(actor); err != nil {
+		return nil, 0, err
+	}
+	if organizerID == nil {
+		return s.DB.ListAllLedger(ctx, page)
+	}
+	if _, err := s.DB.GetOrganizerByID(ctx, *organizerID); err != nil {
+		return nil, 0, err
+	}
+	return s.DB.ListLedger(ctx, *organizerID, page)
+}
+
 func (s *AdminService) ReviewOrganizer(ctx context.Context, actor domain.Actor, id uuid.UUID, approve bool, note string) (domain.OrganizerProfile, error) {
 	if err := s.requireAdmin(actor); err != nil {
 		return domain.OrganizerProfile{}, err

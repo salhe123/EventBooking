@@ -170,13 +170,5 @@ func (s *PayoutService) reloadPayout(ctx context.Context, id uuid.UUID) (domain.
 }
 
 func balanceFrom(totals domain.MoneyTotals) domain.Balance {
-	return domain.Balance{
-		GrossSalesCents:      totals.GrossCents,
-		PlatformFeesCents:    totals.FeeCents,
-		NetEarningsCents:     totals.GrossCents - totals.FeeCents,
-		PendingPayoutsCents:  totals.PendingCents,
-		ApprovedPayoutsCents: totals.PayoutCents,
-		AvailableCents:       totals.Available(),
-		Currency:             domain.CurrencyETB,
-	}
+	return totals.Balance()
 }

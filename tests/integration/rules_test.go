@@ -368,6 +368,51 @@ func TestRegisterLoginPOSSaleAndQR(t *testing.T) {
 	}
 }
 
+func TestAdminReadsEveryOrganizerBalance(t *testing.T) {
+	e := newEnv()
+	admin := e.adminActor(t)
+	org := e.organizer(t, admin)
+	event, ticketType := e.publish(t, org, 5, 10000)
+	buyer := e.attendee(t)
+	e.confirm(t, buyer, event.ID, ticketType.ID, 1)
+
+	if _, _, err := e.admin.Balances(context.Background(), org, shared.NewPage(1, 20)); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("organizer balances: %v", err)
+	}
+	if _, _, err := e.admin.Ledger(context.Background(), org, org.OrganizerID, shared.NewPage(1, 20)); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("organizer ledger: %v", err)
+	}
+
+	rows, _, err := e.admin.Balances(context.Background(), admin, shared.NewPage(1, 200))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *domain.OrganizerBalance
+	for i := range rows {
+		if rows[i].OrganizerID == *org.OrganizerID {
+			found = &rows[i]
+			break
+		}
+	}
+	if found == nil || found.AvailableCents != 9500 || found.PlatformFeesCents != 500 || found.GrossSalesCents != 10000 {
+		t.Fatalf("balance row %+v", found)
+	}
+
+	lines, total, err := e.admin.Ledger(context.Background(), admin, org.OrganizerID, shared.NewPage(1, 20))
+	if err != nil || total != 2 || len(lines) != 2 {
+		t.Fatalf("ledger total=%d lines=%d err=%v", total, len(lines), err)
+	}
+	for _, line := range lines {
+		if line.OrganizerID != *org.OrganizerID {
+			t.Fatalf("line organizer %s", line.OrganizerID)
+		}
+	}
+	missing := uuid.New()
+	if _, _, err := e.admin.Ledger(context.Background(), admin, &missing, shared.NewPage(1, 20)); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("missing organizer: %v", err)
+	}
+}
+
 func TestAccessBoundaries(t *testing.T) {
 	e := newEnv()
 	admin := e.adminActor(t)

@@ -31,7 +31,7 @@ docker compose exec api /api seed
 
 Swagger: `http://localhost:8080/swagger/`
 
-Assigned events for a point of sale or scanner: `GET /api/staff/events`. Organizer ledger history: `GET /api/organizer/ledger`.
+Assigned events for a point of sale or scanner: `GET /api/staff/events`. Organizer ledger history: `GET /api/organizer/ledger`. Administrator balances for every organizer: `GET /api/admin/balances`. Administrator ledger, optionally `?organizer_id=`: `GET /api/admin/ledger`.
 
 Demo password for every seeded account: `Password123!`
 

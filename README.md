@@ -62,6 +62,8 @@ Selling a ticket locks that ticket type, then updates `sold_quantity` only while
 
 A pending payout reduces the available balance. Rejecting it does not post a ledger debit. Approving it does, and a second approval is refused.
 
+An administrator reads every organizer balance at `GET /api/admin/balances`. `GET /api/admin/ledger` returns the same ledger, optionally filtered with `organizer_id`. Organizers still see only their own lines at `GET /api/organizer/ledger`.
+
 See [docs/architecture.md](docs/architecture.md) for the layout.
 
 ## Database

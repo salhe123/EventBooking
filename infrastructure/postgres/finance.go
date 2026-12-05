@@ -148,14 +148,22 @@ func (r *repo) AddLedger(ctx context.Context, entry domain.LedgerEntry) error {
 }
 
 func (r *repo) ListLedger(ctx context.Context, organizerID uuid.UUID, page shared.Page) ([]domain.LedgerLine, int, error) {
+	return r.listLedger(ctx, `WHERE organizer_id=$1`, []any{organizerID.String()}, page)
+}
+
+func (r *repo) ListAllLedger(ctx context.Context, page shared.Page) ([]domain.LedgerLine, int, error) {
+	return r.listLedger(ctx, ``, nil, page)
+}
+
+func (r *repo) listLedger(ctx context.Context, where string, args []any, page shared.Page) ([]domain.LedgerLine, int, error) {
 	var total int
-	if err := r.q.QueryRow(ctx, `SELECT count(*) FROM ledger_entries WHERE organizer_id=$1`, organizerID.String()).Scan(&total); err != nil {
+	if err := r.q.QueryRow(ctx, `SELECT count(*) FROM ledger_entries `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.q.Query(ctx, `
-		SELECT id::text, entry_type, direction, amount_cents, booking_id::text, payout_request_id::text, created_at
-		FROM ledger_entries WHERE organizer_id=$1
-		ORDER BY created_at DESC LIMIT $2 OFFSET $3`, organizerID.String(), page.Size, page.Offset())
+	query := `
+		SELECT id::text, organizer_id::text, entry_type, direction, amount_cents, booking_id::text, payout_request_id::text, created_at
+		FROM ledger_entries ` + where + ` ORDER BY created_at DESC LIMIT $` + strconv.Itoa(len(args)+1) + ` OFFSET $` + strconv.Itoa(len(args)+2)
+	rows, err := r.q.Query(ctx, query, append(args, page.Size, page.Offset())...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -163,16 +171,61 @@ func (r *repo) ListLedger(ctx context.Context, organizerID uuid.UUID, page share
 	out := []domain.LedgerLine{}
 	for rows.Next() {
 		var line domain.LedgerLine
-		var id string
+		var id, organizer string
 		var booking, payout *string
-		if err := rows.Scan(&id, &line.EntryType, &line.Direction, &line.AmountCents, &booking, &payout, &line.CreatedAt); err != nil {
+		if err := rows.Scan(&id, &organizer, &line.EntryType, &line.Direction, &line.AmountCents, &booking, &payout, &line.CreatedAt); err != nil {
 			return nil, 0, err
 		}
 		line.ID = uuid.MustParse(id)
+		line.OrganizerID = uuid.MustParse(organizer)
 		line.BookingID = parseUUIDPtr(booking)
 		line.PayoutRequestID = parseUUIDPtr(payout)
 		line.Currency = domain.CurrencyETB
 		out = append(out, line)
+	}
+	return out, total, rows.Err()
+}
+
+func (r *repo) ListOrganizerBalances(ctx context.Context, page shared.Page) ([]domain.OrganizerBalance, int, error) {
+	var total int
+	if err := r.q.QueryRow(ctx, `SELECT count(*) FROM organizer_profiles`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.q.Query(ctx, `
+		SELECT p.id::text, p.display_name, p.status,
+			COALESCE(l.gross, 0), COALESCE(l.fee, 0), COALESCE(l.payout, 0), COALESCE(pend.amount, 0)
+		FROM organizer_profiles p
+		LEFT JOIN (
+			SELECT organizer_id,
+				SUM(amount_cents) FILTER (WHERE entry_type='sale_gross' AND direction='credit') AS gross,
+				SUM(amount_cents) FILTER (WHERE entry_type='platform_fee' AND direction='debit') AS fee,
+				SUM(amount_cents) FILTER (WHERE entry_type='payout' AND direction='debit') AS payout
+			FROM ledger_entries
+			GROUP BY organizer_id
+		) l ON l.organizer_id = p.id
+		LEFT JOIN (
+			SELECT organizer_id, SUM(amount_cents) AS amount
+			FROM payout_requests
+			WHERE status='pending'
+			GROUP BY organizer_id
+		) pend ON pend.organizer_id = p.id
+		ORDER BY p.display_name, p.id
+		LIMIT $1 OFFSET $2`, page.Size, page.Offset())
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []domain.OrganizerBalance{}
+	for rows.Next() {
+		var item domain.OrganizerBalance
+		var id string
+		var totals domain.MoneyTotals
+		if err := rows.Scan(&id, &item.DisplayName, &item.Status, &totals.GrossCents, &totals.FeeCents, &totals.PayoutCents, &totals.PendingCents); err != nil {
+			return nil, 0, err
+		}
+		item.OrganizerID = uuid.MustParse(id)
+		item.Balance = totals.Balance()
+		out = append(out, item)
 	}
 	return out, total, rows.Err()
 }
