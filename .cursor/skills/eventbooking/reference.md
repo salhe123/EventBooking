@@ -8,7 +8,7 @@ An organizer can publish, sell, and request payouts only after an admin approves
 
 ## Sale
 
-Online booking is attendee-only. The event must be published, the organizer must still be approved, and the sale window must be open. The service locks each ticket type, checks remaining quantity and `max_per_purchase`, then increments `sold_quantity`. The booking stays `pending` until payment simulation. A success after the event is cancelled or the organizer is rejected releases the reserved seats.
+Online booking is attendee-only. The event must be published, the organizer must still be approved, and the sale window must be open. The service locks each ticket type, checks remaining quantity and `max_per_purchase`, then increments `sold_quantity`. The booking stays `pending` until payment simulation. A success after the event is cancelled, the organizer is rejected, or the sale window has closed releases the reserved seats.
 
 `outcome=success` confirms the booking, issues one ticket per seat, and posts `sale_gross` (credit) and `platform_fee` (debit) when those amounts are positive. Repeating success returns the same booking. `outcome=failure` marks the payment and booking failed and releases the reserved quantity. Success after failure conflicts.
 

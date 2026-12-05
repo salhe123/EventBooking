@@ -166,6 +166,13 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 					blocked = "this organizer is not approved to sell tickets"
 				}
 			}
+			if blocked == "" {
+				message, err := saleWindowBlock(ctx, st, items, time.Now())
+				if err != nil {
+					return err
+				}
+				blocked = message
+			}
 		}
 		if !success || blocked != "" {
 			reason := "simulated failure"
@@ -460,6 +467,19 @@ func (s *SalesService) reserve(ctx context.Context, st domain.Store, event domai
 		return nil, 0, 0, domain.E(domain.ErrValidation, "platform fee could not be calculated")
 	}
 	return items, subtotal, fee, nil
+}
+
+func saleWindowBlock(ctx context.Context, st domain.Store, items []domain.BookingItem, now time.Time) (string, error) {
+	for _, item := range items {
+		ticket, err := st.GetTicketType(ctx, item.TicketTypeID)
+		if err != nil {
+			return "", err
+		}
+		if now.Before(ticket.SaleStartsAt) || now.After(ticket.SaleEndsAt) {
+			return "ticket sales are not open", nil
+		}
+	}
+	return "", nil
 }
 
 func release(ctx context.Context, st domain.Store, items []domain.BookingItem) error {

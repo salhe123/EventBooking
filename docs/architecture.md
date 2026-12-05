@@ -23,7 +23,7 @@ Available balance is gross credits minus fees, approved payouts, and pending pay
 
 ## Inventory and check-in
 
-An online booking locks the ticket-type rows (`SELECT … FOR UPDATE`) in sorted id order, then increments `sold_quantity` only when the new sold count still fits. The seats stay reserved until payment succeeds or fails. Success issues one ticket per seat. Failure decrements `sold_quantity`. If the event is cancelled or the organizer is no longer approved before payment succeeds, the success is refused and the reserved seats are released. New sales are refused in those same cases.
+An online booking locks the ticket-type rows (`SELECT … FOR UPDATE`) in sorted id order, then increments `sold_quantity` only when the new sold count still fits. The seats stay reserved until payment succeeds or fails. Success issues one ticket per seat. Failure decrements `sold_quantity`. If the event is cancelled, the organizer is no longer approved, or the ticket sale window has closed before payment succeeds, the success is refused and the reserved seats are released. New sales are refused in those same cases.
 
 A point-of-sale sale does the same reservation and then confirms the booking, records cash, issues tickets, and posts the ledger in that same transaction.
 
