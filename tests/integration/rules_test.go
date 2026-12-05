@@ -368,6 +368,45 @@ func TestRegisterLoginPOSSaleAndQR(t *testing.T) {
 	}
 }
 
+func TestCancelledEventReleasesUnpaidSeats(t *testing.T) {
+	e := newEnv()
+	admin := e.adminActor(t)
+	org := e.organizer(t, admin)
+	event, ticketType := e.publish(t, org, 2, 10000)
+	buyer := e.attendee(t)
+	booking, err := e.sales.CreateBooking(context.Background(), buyer, event.ID, []domain.SaleLine{{TicketTypeID: ticketType.ID, Quantity: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payment, err := e.sales.InitiatePayment(context.Background(), buyer, booking.Booking.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.events.Cancel(context.Background(), org, event.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sales.SimulatePayment(context.Background(), buyer, payment.ID, true); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("simulate after cancel: %v", err)
+	}
+	saved, _, err := e.db.GetBooking(context.Background(), booking.Booking.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != domain.BookingFailed {
+		t.Fatalf("booking status %s", saved.Status)
+	}
+	current, err := e.db.GetTicketType(context.Background(), ticketType.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.SoldQuantity != 0 {
+		t.Fatalf("sold quantity %d", current.SoldQuantity)
+	}
+	if _, err := e.sales.SimulatePayment(context.Background(), buyer, payment.ID, true); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("second simulate: %v", err)
+	}
+}
+
 func TestAdminReadsEveryOrganizerBalance(t *testing.T) {
 	e := newEnv()
 	admin := e.adminActor(t)

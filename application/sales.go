@@ -105,6 +105,9 @@ func (s *SalesService) InitiatePayment(ctx context.Context, actor domain.Actor, 
 	if err == nil {
 		return existing, nil
 	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return domain.Payment{}, err
+	}
 	payment := domain.Payment{
 		ID:          uuid.New(),
 		BookingID:   bookingID,
@@ -123,6 +126,7 @@ func (s *SalesService) InitiatePayment(ctx context.Context, actor domain.Actor, 
 
 func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, paymentID uuid.UUID, success bool) (domain.BookingDetail, error) {
 	var bookingID uuid.UUID
+	var unpublished bool
 	err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
 		payment, err := st.LockPayment(ctx, paymentID)
 		if err != nil {
@@ -145,8 +149,22 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 		if payment.Status != domain.PaymentPending {
 			return domain.E(domain.ErrConflict, "this payment is already finished")
 		}
-		if !success {
-			if err := st.SetPaymentStatus(ctx, payment.ID, domain.PaymentFailed, "simulated failure"); err != nil {
+		var event domain.Event
+		if success {
+			event, err = st.GetEvent(ctx, booking.EventID)
+			if err != nil {
+				return err
+			}
+			if event.Status != domain.EventPublished {
+				unpublished = true
+			}
+		}
+		if !success || unpublished {
+			reason := "simulated failure"
+			if unpublished {
+				reason = "event is not published"
+			}
+			if err := st.SetPaymentStatus(ctx, payment.ID, domain.PaymentFailed, reason); err != nil {
 				return err
 			}
 			if err := st.SetBookingStatus(ctx, booking.ID, domain.BookingFailed); err != nil {
@@ -160,10 +178,6 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 		if err := st.SetBookingStatus(ctx, booking.ID, domain.BookingConfirmed); err != nil {
 			return err
 		}
-		event, err := st.GetEvent(ctx, booking.EventID)
-		if err != nil {
-			return err
-		}
 		tickets, err := buildTickets(booking, items)
 		if err != nil {
 			return err
@@ -175,6 +189,9 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 	})
 	if err != nil {
 		return domain.BookingDetail{}, err
+	}
+	if unpublished {
+		return domain.BookingDetail{}, domain.E(domain.ErrConflict, "tickets cannot be sold for an event that is not published")
 	}
 	return s.GetBooking(ctx, actor, bookingID)
 }

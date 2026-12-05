@@ -26,13 +26,14 @@ func (r *repo) OrganizerDashboard(ctx context.Context, organizerID uuid.UUID) (d
 	if err != nil {
 		return domain.OrganizerDashboard{}, err
 	}
-	dash.GrossRevenueCents = totals.GrossCents
-	dash.PlatformFeesCents = totals.FeeCents
-	dash.NetPayableCents = totals.GrossCents - totals.FeeCents
+	balance := totals.Balance()
+	dash.GrossRevenueCents = balance.GrossSalesCents
+	dash.PlatformFeesCents = balance.PlatformFeesCents
+	dash.NetPayableCents = balance.NetEarningsCents
 	dash.PendingPayoutRequests = totals.PendingCount
-	dash.PendingPayoutCents = totals.PendingCents
-	dash.ApprovedPayoutsCents = totals.PayoutCents
-	dash.AvailableBalanceCents = totals.Available()
+	dash.PendingPayoutCents = balance.PendingPayoutsCents
+	dash.ApprovedPayoutsCents = balance.ApprovedPayoutsCents
+	dash.AvailableBalanceCents = balance.AvailableCents
 	return dash, nil
 }
 
