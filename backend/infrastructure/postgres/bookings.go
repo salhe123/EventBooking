@@ -91,6 +91,52 @@ func bookingScope(actor domain.Actor) func(*gorm.DB) *gorm.DB {
 	}
 }
 
+func (r *repo) ListStaleReservations(ctx context.Context, before time.Time) ([]domain.Booking, error) {
+	var rows []bookingRecord
+	err := r.orm(ctx).
+		Where("status = ? AND channel = ? AND created_at < ?", domain.BookingPending, domain.ChannelOnline, before).
+		Order("id").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Booking, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
+	}
+	return out, nil
+}
+
+func (r *repo) BookingHasCheckIn(ctx context.Context, bookingID uuid.UUID) (bool, error) {
+	var count int64
+	err := r.orm(ctx).Table("check_ins AS c").
+		Joins("JOIN tickets t ON t.id = c.ticket_id").
+		Where("t.booking_id = ?", bookingID).
+		Count(&count).Error
+	return count > 0, err
+}
+
+func (r *repo) CreateNotice(ctx context.Context, notice domain.Notice) error {
+	row := noticeRecord{
+		ID: notice.ID, UserID: notice.UserID, BookingID: notice.BookingID,
+		Kind: notice.Kind, Subject: notice.Subject, Body: notice.Body,
+	}
+	return mapErr(r.orm(ctx).Create(&row).Error, "notice not found")
+}
+
+func (r *repo) ListNotices(ctx context.Context, userID uuid.UUID) ([]domain.Notice, error) {
+	var rows []noticeRecord
+	err := r.orm(ctx).Where("user_id = ?", userID).Order("created_at DESC").Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Notice, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
+	}
+	return out, nil
+}
+
 func (r *repo) SetBookingStatus(ctx context.Context, id uuid.UUID, status string) error {
 	res := r.orm(ctx).Model(&bookingRecord{}).Where("id = ?", id).Updates(map[string]any{
 		"status": status, "updated_at": gorm.Expr("now()"),
@@ -182,6 +228,15 @@ func (r *repo) LockTicketByIdentifier(ctx context.Context, identifier string) (d
 		return domain.Ticket{}, mapErr(err, "ticket not found")
 	}
 	return r.GetTicket(ctx, locked.ID)
+}
+
+func (r *repo) LockTicketsByBooking(ctx context.Context, bookingID uuid.UUID) error {
+	var ids []uuid.UUID
+	return r.orm(ctx).Model(&ticketRecord{}).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("booking_id = ?", bookingID).
+		Order("id").
+		Pluck("id", &ids).Error
 }
 
 func (r *repo) SetTicketStatus(ctx context.Context, id uuid.UUID, status string) error {

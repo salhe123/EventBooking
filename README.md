@@ -81,7 +81,8 @@ Users own organizer profiles and staff accounts. An event belongs to one organiz
 
 ## Limits
 
-- Online reservations stay held until someone simulates success or failure. There is no expiry job yet.
+- An unpaid online booking holds its seats for 15 minutes. Opening the booking list, the booking itself, or its payment releases an expired hold.
 - Payments and payouts are simulated. Nothing moves through a bank.
-- Ticket QR codes contain only the public ticket token.
-- There is no refund flow and no email delivery.
+- A confirmed booking can be refunded once, unless a ticket from it has been checked in or the organizer has already been paid out for that sale. The refund returns the ticket price and reverses the organizer ledger.
+- Ticket QR codes contain only the public ticket token. A scanner can read that code with the device camera or paste the token.
+- Confirmations and refund notes are stored on the account. This demo does not hand them to a mail server.

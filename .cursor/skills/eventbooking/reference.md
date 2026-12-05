@@ -10,7 +10,9 @@ An organizer can publish, sell, and request payouts only after an admin approves
 
 Online booking is attendee-only. The event must be published, the organizer must still be approved, and the sale window must be open. The service locks each ticket type, checks remaining quantity and `max_per_purchase`, then increments `sold_quantity`. The booking stays `pending` until payment simulation. A success after the event is cancelled, the organizer is rejected, or the sale window has closed releases the reserved seats.
 
-`outcome=success` confirms the booking, issues one ticket per seat, and posts `sale_gross` (credit) and `platform_fee` (debit) when those amounts are positive. Repeating success returns the same booking. `outcome=failure` marks the payment and booking failed and releases the reserved quantity. Success after failure conflicts.
+`outcome=success` confirms the booking, issues one ticket per seat, and posts `sale_gross` (credit) and `platform_fee` (debit) when those amounts are positive. Repeating success returns the same booking. `outcome=failure` marks the payment and booking failed and releases the reserved quantity. Success after failure conflicts. An unpaid online booking older than 15 minutes is failed and its seats are released the next time bookings or that payment are read.
+
+A confirmed booking can be refunded once by its attendee, its organizer, or an administrator. A checked-in ticket blocks the refund. The organizer is locked first. If the available balance cannot cover the net of that sale, the refund is refused. Otherwise the seats are released, the tickets are cancelled, one `sale_refund` debit and one `fee_refund` credit are written, and a second refund conflicts.
 
 A POS sale does reserve, confirm, cash payment, tickets, and ledger in one transaction. The staff account must be assigned to the event and belong to that event's organizer.
 
