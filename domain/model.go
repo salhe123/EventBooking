@@ -187,6 +187,7 @@ type Ticket struct {
 type CheckIn struct {
 	ID               uuid.UUID `json:"id"`
 	TicketID         uuid.UUID `json:"ticket_id"`
+	TicketNumber     string    `json:"ticket_number,omitempty"`
 	ScannerAccountID uuid.UUID `json:"scanner_account_id"`
 	EventID          uuid.UUID `json:"event_id"`
 	CheckedInAt      time.Time `json:"checked_in_at"`

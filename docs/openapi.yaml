@@ -313,7 +313,7 @@ paths:
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       responses:
-        "200": {description: Check-ins}
+        "200": {description: Check-ins, each including ticket_number and checked_in_at}
   /api/organizer/events:
     get:
       tags: [events]

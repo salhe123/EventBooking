@@ -114,6 +114,7 @@ function EventCard({ event, onChange, onSaved }) {
   const [types, setTypes] = useState([])
   const [editingEvent, setEditingEvent] = useState(false)
   const [editingTicket, setEditingTicket] = useState("")
+  const [attendance, setAttendance] = useState(null)
   const [form, setForm] = useState({
     name: "General",
     price: "500.00",
@@ -165,11 +166,21 @@ function EventCard({ event, onChange, onSaved }) {
           <p className="muted">{event.venue} · {when(event.starts_at)} · {event.tickets_remaining} left</p>
         </div>
         <div className="actions">
+          <button type="button" className="ghost" onClick={() => {
+            if (attendance) { setAttendance(null); return }
+            api(`/api/events/${event.id}/attendance`).then((page) => setAttendance(page.data || [])).catch((err) => setError(err.message))
+          }}>Attendance</button>
           {event.status !== "cancelled" && <button type="button" className="ghost" onClick={() => setEditingEvent((open) => !open)}>Edit</button>}
           {event.status === "draft" && <button type="button" onClick={() => onChange(event.id, "publish")}>Publish</button>}
           {event.status !== "cancelled" && <button type="button" className="ghost" onClick={() => onChange(event.id, "cancel")}>Cancel</button>}
         </div>
       </div>
+      {attendance && (
+        <div className="stack">
+          {attendance.length === 0 && <p className="muted">Nobody has checked in yet.</p>}
+          {attendance.map((row) => <p key={row.id}>{row.ticket_number} · {when(row.checked_in_at)}</p>)}
+        </div>
+      )}
       {editingEvent && (
         <EventEditor event={event} onCancel={() => setEditingEvent(false)} onSaved={() => { setEditingEvent(false); onSaved() }} />
       )}

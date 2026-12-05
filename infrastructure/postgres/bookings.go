@@ -274,14 +274,29 @@ func (r *repo) CreateCheckIn(ctx context.Context, checkIn domain.CheckIn) error 
 }
 
 func (r *repo) ListCheckIns(ctx context.Context, eventID uuid.UUID) ([]domain.CheckIn, error) {
-	var rows []checkInRecord
-	err := r.orm(ctx).Where("event_id = ?", eventID).Order("checked_in_at DESC").Find(&rows).Error
+	var rows []struct {
+		ID               uuid.UUID
+		TicketID         uuid.UUID
+		TicketNumber     string
+		ScannerAccountID uuid.UUID
+		EventID          uuid.UUID
+		CheckedInAt      time.Time
+	}
+	err := r.orm(ctx).Table("check_ins AS c").
+		Select("c.id, c.ticket_id, t.ticket_number, c.scanner_account_id, c.event_id, c.checked_in_at").
+		Joins("JOIN tickets t ON t.id = c.ticket_id").
+		Where("c.event_id = ?", eventID).
+		Order("c.checked_in_at DESC").
+		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	out := make([]domain.CheckIn, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, row.domain())
+		out = append(out, domain.CheckIn{
+			ID: row.ID, TicketID: row.TicketID, TicketNumber: row.TicketNumber,
+			ScannerAccountID: row.ScannerAccountID, EventID: row.EventID, CheckedInAt: row.CheckedInAt,
+		})
 	}
 	return out, nil
 }
