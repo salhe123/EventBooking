@@ -346,11 +346,7 @@ function StaffPanel() {
     <div className="split">
       <div className="stack">
         {staff.map((account) => (
-          <article key={account.id} className="card">
-            <strong>{account.full_name}</strong>
-            <p className="muted">{account.kind} · {account.email}</p>
-            <p>{account.event_ids.length} assigned events</p>
-          </article>
+          <StaffAssignment key={account.id} account={account} events={events} onSaved={load} />
         ))}
       </div>
       <form className="card form" onSubmit={create}>
@@ -377,6 +373,46 @@ function StaffPanel() {
         <button type="submit">Create account</button>
       </form>
     </div>
+  )
+}
+
+function StaffAssignment({ account, events, onSaved }) {
+  const [ids, setIds] = useState(account.event_ids || [])
+  const [error, setError] = useState("")
+  const [pending, setPending] = useState(false)
+
+  function toggle(id) {
+    setIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    setError("")
+    setPending(true)
+    try {
+      await api(`/api/organizer/staff/${account.id}/events`, { method: "POST", body: { event_ids: ids } })
+      await onSaved()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <form className="card form" onSubmit={save}>
+      <strong>{account.full_name}</strong>
+      <p className="muted">{account.kind} · {account.email}</p>
+      {events.map((event) => (
+        <label key={event.id} className="check">
+          <input type="checkbox" checked={ids.includes(event.id)} onChange={() => toggle(event.id)} />
+          {event.title}
+        </label>
+      ))}
+      {events.length === 0 && <p className="muted">Create an event before assigning staff.</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <button type="submit" disabled={pending}>{pending ? "Saving…" : "Save assignments"}</button>
+    </form>
   )
 }
 
