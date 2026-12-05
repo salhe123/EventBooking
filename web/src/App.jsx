@@ -1,5 +1,6 @@
 import { Navigate, NavLink, Route, Routes } from "react-router-dom"
 import { homeFor, useAuth } from "./auth"
+import { AccountPage } from "./pages/AccountPage"
 import { AdminPage } from "./pages/AdminPage"
 import { AuthPage } from "./pages/AuthPage"
 import { EventPage } from "./pages/EventPage"
@@ -32,7 +33,7 @@ export function App() {
         <div className="account">
           {user ? (
             <>
-              <span>{user.full_name}</span>
+              <NavLink to="/account">{user.full_name}</NavLink>
               <button type="button" className="ghost" onClick={logout}>Log out</button>
             </>
           ) : (
@@ -46,6 +47,7 @@ export function App() {
             <Route path="/" element={<Navigate to={user ? homeFor(user) : "/events"} replace />} />
             <Route path="/login" element={<AuthPage mode="login" />} />
             <Route path="/register" element={<AuthPage mode="register" />} />
+            <Route path="/account" element={<Guard><AccountPage /></Guard>} />
             <Route path="/events" element={<EventsPage />} />
             <Route path="/events/:id" element={<EventPage />} />
             <Route path="/tickets" element={<Guard role="attendee"><TicketsPage /></Guard>} />
@@ -64,6 +66,6 @@ export function App() {
 function Guard({ role, children }) {
   const { user } = useAuth()
   if (!user) return <Navigate to="/login" replace />
-  if (user.role !== role) return <Navigate to={homeFor(user)} replace />
+  if (role && user.role !== role) return <Navigate to={homeFor(user)} replace />
   return children
 }

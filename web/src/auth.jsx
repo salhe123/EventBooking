@@ -50,7 +50,13 @@ export function AuthProvider({ children }) {
     setUser(null)
   }
 
-  return <AuthContext.Provider value={{ user, ready, login, register, logout }}>{children}</AuthContext.Provider>
+  async function refresh() {
+    const me = await api("/api/auth/me")
+    setUser(me)
+    return me
+  }
+
+  return <AuthContext.Provider value={{ user, ready, login, register, logout, refresh }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
