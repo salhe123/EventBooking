@@ -14,6 +14,13 @@ export function etb(cents) {
   return `${sign}ETB ${whole}.${frac}`
 }
 
+export function centsToBirr(cents) {
+  const amount = BigInt(cents || 0)
+  const sign = amount < 0n ? "-" : ""
+  const abs = amount < 0n ? -amount : amount
+  return `${sign}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`
+}
+
 export function birrToCents(text) {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(text).trim())
   if (!match) return null

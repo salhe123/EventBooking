@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { api } from "../api"
 import { useAuth } from "../auth"
+import { EventEditor, TicketEditor } from "./EventEditor"
 import { birrToCents, etb, rfc3339, tomorrowEvening, when } from "../format"
 
 const blankEvent = () => ({
@@ -88,7 +89,7 @@ function EventsPanel() {
     <div className="split">
       <div className="stack">
         {error && <p className="notice error" role="alert">{error}</p>}
-        {events.map((event) => <EventCard key={event.id} event={event} onChange={change} />)}
+        {events.map((event) => <EventCard key={event.id} event={event} onChange={change} onSaved={load} />)}
         {events.length === 0 && <p className="muted">No events yet.</p>}
       </div>
       <form className="card form" onSubmit={create}>
@@ -109,8 +110,10 @@ function EventsPanel() {
   )
 }
 
-function EventCard({ event, onChange }) {
+function EventCard({ event, onChange, onSaved }) {
   const [types, setTypes] = useState([])
+  const [editingEvent, setEditingEvent] = useState(false)
+  const [editingTicket, setEditingTicket] = useState("")
   const [form, setForm] = useState({
     name: "General",
     price: "500.00",
@@ -162,12 +165,26 @@ function EventCard({ event, onChange }) {
           <p className="muted">{event.venue} · {when(event.starts_at)} · {event.tickets_remaining} left</p>
         </div>
         <div className="actions">
+          {event.status !== "cancelled" && <button type="button" className="ghost" onClick={() => setEditingEvent((open) => !open)}>Edit</button>}
           {event.status === "draft" && <button type="button" onClick={() => onChange(event.id, "publish")}>Publish</button>}
           {event.status !== "cancelled" && <button type="button" className="ghost" onClick={() => onChange(event.id, "cancel")}>Cancel</button>}
         </div>
       </div>
+      {editingEvent && (
+        <EventEditor event={event} onCancel={() => setEditingEvent(false)} onSaved={() => { setEditingEvent(false); onSaved() }} />
+      )}
       {types.map((ticket) => (
-        <p key={ticket.id}>{ticket.name} · {etb(ticket.price_cents)} · sold {ticket.sold_quantity}/{ticket.total_quantity}</p>
+        <div key={ticket.id}>
+          <div className="row">
+            <p>{ticket.name} · {etb(ticket.price_cents)} · sold {ticket.sold_quantity}/{ticket.total_quantity}</p>
+            {event.status !== "cancelled" && (
+              <button type="button" className="ghost" onClick={() => setEditingTicket(editingTicket === ticket.id ? "" : ticket.id)}>Edit</button>
+            )}
+          </div>
+          {editingTicket === ticket.id && (
+            <TicketEditor ticket={ticket} onCancel={() => setEditingTicket("")} onSaved={() => { setEditingTicket(""); loadTypes() }} />
+          )}
+        </div>
       ))}
       {error && <p className="notice error" role="alert">{error}</p>}
       {event.status !== "cancelled" && (
