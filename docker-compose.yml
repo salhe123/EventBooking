@@ -16,7 +16,7 @@ services:
       retries: 12
 
   api:
-    build: .
+    build: ./backend
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,8 +32,8 @@ services:
     ports:
       - "8080:8080"
 
-  web:
-    build: ./web
+  frontend:
+    build: ./frontend
     depends_on:
       - api
     ports:

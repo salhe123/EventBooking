@@ -10,16 +10,16 @@ description: >-
 
 Money is integer cents. ETB 500.00 is `50000`. Never use floating point for prices, fees, or payouts.
 
-Repositories in `infrastructure/postgres` use GORM. HTTP handlers call application services. Services call the `domain.Store` interface. Schema changes stay in `migrations`; do not switch those constraints to AutoMigrate. The React client lives in `web/` and calls the HTTP API. Money on that client stays in integer cents until it is shown as birr.
+The Go API is in `backend/`. Repositories in `backend/infrastructure/postgres` use GORM. HTTP handlers call application services. Services call the `domain.Store` interface. Schema changes stay in `backend/migrations`; do not switch those constraints to AutoMigrate. The React client lives in `frontend/` and calls the HTTP API. Money on that client stays in integer cents until it is shown as birr.
 
 ## Where to change things
 
 | Change | Place |
 | --- | --- |
-| Request or response shape | `delivery/http` and `docs/openapi.yaml` |
-| Who may do something | `application` |
-| Tables, locks, ledger rows | `migrations` and the GORM repositories in `infrastructure/postgres` |
-| Fee math | `shared/money.go` |
+| Request or response shape | `backend/delivery/http` and `backend/docs/openapi.yaml` |
+| Who may do something | `backend/application` |
+| Tables, locks, ledger rows | `backend/migrations` and the GORM repositories in `backend/infrastructure/postgres` |
+| Fee math | `backend/shared/money.go` |
 
 Swagger UI is `http://localhost:8080/swagger/`. It loads `/api/docs/openapi.yaml`. Update that file when a route or body changes.
 
