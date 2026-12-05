@@ -212,6 +212,7 @@ function EventCard({ event, onChange, onSaved }) {
 
 function MoneyPanel() {
   const [balance, setBalance] = useState(null)
+  const [dash, setDash] = useState(null)
   const [accounts, setAccounts] = useState([])
   const [payouts, setPayouts] = useState([])
   const [ledger, setLedger] = useState([])
@@ -220,13 +221,15 @@ function MoneyPanel() {
   const [error, setError] = useState("")
 
   async function load() {
-    const [nextBalance, nextAccounts, nextPayouts, nextLedger] = await Promise.all([
+    const [nextBalance, nextDash, nextAccounts, nextPayouts, nextLedger] = await Promise.all([
       api("/api/organizer/balance"),
+      api("/api/dashboard"),
       api("/api/organizer/payout-accounts"),
       api("/api/organizer/payouts"),
       api("/api/organizer/ledger"),
     ])
     setBalance(nextBalance)
+    setDash(nextDash)
     setAccounts(nextAccounts.data || [])
     setPayouts(nextPayouts.data || [])
     setLedger(nextLedger.data || [])
@@ -275,6 +278,15 @@ function MoneyPanel() {
           <Stat label="Platform fees" value={etb(balance.platform_fees_cents)} />
           <Stat label="Pending" value={etb(balance.pending_payouts_cents)} />
           <Stat label="Available" value={etb(balance.available_cents)} />
+        </div>
+      )}
+      {dash && (
+        <div className="stats">
+          <Stat label="Events" value={dash.total_events} />
+          <Stat label="Tickets sold" value={dash.total_tickets_sold} />
+          <Stat label="Online sales" value={etb(dash.online_sales_cents)} />
+          <Stat label="Point of sale" value={etb(dash.pos_sales_cents)} />
+          <Stat label="Net payable" value={etb(dash.net_payable_income_cents)} />
         </div>
       )}
       <div className="split">
