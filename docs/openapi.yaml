@@ -231,7 +231,7 @@ paths:
     post:
       tags: [sales]
       security: [{bearer: []}]
-      summary: Finish a simulated payment. success is idempotent. failure releases the reserved tickets. success is refused when the event is no longer published, and those seats are released.
+      summary: Finish a simulated payment. success is idempotent. failure releases the reserved tickets. success is refused when the event is no longer published or the organizer is no longer approved, and those seats are released.
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       requestBody:

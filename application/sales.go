@@ -126,7 +126,7 @@ func (s *SalesService) InitiatePayment(ctx context.Context, actor domain.Actor, 
 
 func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, paymentID uuid.UUID, success bool) (domain.BookingDetail, error) {
 	var bookingID uuid.UUID
-	var unpublished bool
+	var blocked string
 	err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
 		payment, err := st.LockPayment(ctx, paymentID)
 		if err != nil {
@@ -156,13 +156,21 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 				return err
 			}
 			if event.Status != domain.EventPublished {
-				unpublished = true
+				blocked = "tickets cannot be sold for an event that is not published"
+			} else {
+				organizer, err := st.GetOrganizerByID(ctx, event.OrganizerID)
+				if err != nil {
+					return err
+				}
+				if organizer.Status != domain.OrganizerApproved {
+					blocked = "this organizer is not approved to sell tickets"
+				}
 			}
 		}
-		if !success || unpublished {
+		if !success || blocked != "" {
 			reason := "simulated failure"
-			if unpublished {
-				reason = "event is not published"
+			if blocked != "" {
+				reason = blocked
 			}
 			if err := st.SetPaymentStatus(ctx, payment.ID, domain.PaymentFailed, reason); err != nil {
 				return err
@@ -190,8 +198,8 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 	if err != nil {
 		return domain.BookingDetail{}, err
 	}
-	if unpublished {
-		return domain.BookingDetail{}, domain.E(domain.ErrConflict, "tickets cannot be sold for an event that is not published")
+	if blocked != "" {
+		return domain.BookingDetail{}, domain.E(domain.ErrConflict, blocked)
 	}
 	return s.GetBooking(ctx, actor, bookingID)
 }
@@ -385,6 +393,13 @@ func (s *SalesService) ListAttendance(ctx context.Context, actor domain.Actor, e
 func (s *SalesService) reserve(ctx context.Context, st domain.Store, event domain.Event, lines []domain.SaleLine, now time.Time) ([]domain.BookingItem, int64, int64, error) {
 	if event.Status != domain.EventPublished {
 		return nil, 0, 0, domain.E(domain.ErrConflict, "tickets can only be sold for a published event")
+	}
+	organizer, err := st.GetOrganizerByID(ctx, event.OrganizerID)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if organizer.Status != domain.OrganizerApproved {
+		return nil, 0, 0, domain.E(domain.ErrConflict, "this organizer is not approved to sell tickets")
 	}
 	if len(lines) == 0 {
 		return nil, 0, 0, domain.E(domain.ErrValidation, "select at least one ticket")

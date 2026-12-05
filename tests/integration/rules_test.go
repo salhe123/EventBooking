@@ -368,6 +368,42 @@ func TestRegisterLoginPOSSaleAndQR(t *testing.T) {
 	}
 }
 
+func TestRejectedOrganizerCannotSell(t *testing.T) {
+	e := newEnv()
+	admin := e.adminActor(t)
+	org := e.organizer(t, admin)
+	event, ticketType := e.publish(t, org, 4, 10000)
+	pos := e.staff(t, org, domain.RolePOS, event.ID)
+	buyer := e.attendee(t)
+	booking, err := e.sales.CreateBooking(context.Background(), buyer, event.ID, []domain.SaleLine{{TicketTypeID: ticketType.ID, Quantity: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payment, err := e.sales.InitiatePayment(context.Background(), buyer, booking.Booking.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.admin.ReviewOrganizer(context.Background(), admin, *org.OrganizerID, false, "revoked"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sales.SimulatePayment(context.Background(), buyer, payment.ID, true); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("simulate after rejection: %v", err)
+	}
+	if _, err := e.sales.CreateBooking(context.Background(), buyer, event.ID, []domain.SaleLine{{TicketTypeID: ticketType.ID, Quantity: 1}}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("booking after rejection: %v", err)
+	}
+	if _, err := e.sales.POSSale(context.Background(), pos, event.ID, []domain.SaleLine{{TicketTypeID: ticketType.ID, Quantity: 1}}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("pos sale after rejection: %v", err)
+	}
+	current, err := e.db.GetTicketType(context.Background(), ticketType.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.SoldQuantity != 0 {
+		t.Fatalf("sold quantity %d", current.SoldQuantity)
+	}
+}
+
 func TestCancelledEventReleasesUnpaidSeats(t *testing.T) {
 	e := newEnv()
 	admin := e.adminActor(t)
