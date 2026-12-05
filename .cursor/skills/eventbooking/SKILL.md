@@ -10,7 +10,7 @@ description: >-
 
 Money is integer cents. ETB 500.00 is `50000`. Never use floating point for prices, fees, or payouts.
 
-There is no ORM. Repositories in `infrastructure/postgres` run SQL through pgx. HTTP handlers call application services. Services call the `domain.Store` interface.
+Repositories in `infrastructure/postgres` use GORM. HTTP handlers call application services. Services call the `domain.Store` interface. Schema changes stay in `migrations`; do not switch those constraints to AutoMigrate.
 
 ## Where to change things
 
@@ -18,7 +18,7 @@ There is no ORM. Repositories in `infrastructure/postgres` run SQL through pgx. 
 | --- | --- |
 | Request or response shape | `delivery/http` and `docs/openapi.yaml` |
 | Who may do something | `application` |
-| Tables, locks, ledger rows | `migrations` and `infrastructure/postgres` |
+| Tables, locks, ledger rows | `migrations` and the GORM repositories in `infrastructure/postgres` |
 | Fee math | `shared/money.go` |
 
 Swagger UI is `http://localhost:8080/swagger/`. It loads `/api/docs/openapi.yaml`. Update that file when a route or body changes.

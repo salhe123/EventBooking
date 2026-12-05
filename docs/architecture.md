@@ -1,6 +1,6 @@
 # Architecture
 
-The API is a Go service. HTTP handlers do not talk to PostgreSQL. They call application services, and those services call a store interface. The store runs SQL through [pgx](https://github.com/jackc/pgx). There is no ORM. Swagger UI is served at `/swagger/` from the OpenAPI file.
+The API is a Go service. HTTP handlers do not talk to PostgreSQL. They call application services, and those services call a store interface. The store uses [GORM](https://gorm.io) against PostgreSQL. Schema changes stay in SQL migrations so the inventory checks, foreign keys, and ledger uniqueness rules remain explicit. Swagger UI is served at `/swagger/` from the OpenAPI file.
 
 ```
 cmd/api            process startup, migrations, demo seed

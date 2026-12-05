@@ -3,370 +3,285 @@ package postgres
 import (
 	"context"
 	"errors"
-	"strconv"
-	"strings"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/salhe123/EventBooking/domain"
 	"github.com/salhe123/EventBooking/shared"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func (r *repo) CreateBooking(ctx context.Context, booking domain.Booking, items []domain.BookingItem) error {
-	_, err := r.q.Exec(ctx, `
-		INSERT INTO bookings (
-			id, reference, event_id, attendee_id, channel, pos_account_id, status,
-			currency, subtotal_cents, fee_cents, total_cents
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		booking.ID.String(), booking.Reference, booking.EventID.String(), uuidPtr(booking.AttendeeID),
-		booking.Channel, uuidPtr(booking.POSAccountID), booking.Status, booking.Currency,
-		booking.SubtotalCents, booking.FeeCents, booking.TotalCents)
-	if err != nil {
+	row := newBookingRecord(booking)
+	if err := r.orm(ctx).Create(&row).Error; err != nil {
 		return mapErr(err, "booking not found")
 	}
+	records := make([]bookingItemRecord, 0, len(items))
 	for _, item := range items {
-		_, err := r.q.Exec(ctx, `
-			INSERT INTO booking_items (id, booking_id, ticket_type_id, quantity, unit_price_cents, line_total_cents)
-			VALUES ($1,$2,$3,$4,$5,$6)`,
-			item.ID.String(), booking.ID.String(), item.TicketTypeID.String(), item.Quantity, item.UnitPriceCents, item.LineTotalCents)
-		if err != nil {
-			return err
-		}
+		records = append(records, bookingItemRecord{
+			ID: item.ID, BookingID: booking.ID, TicketTypeID: item.TicketTypeID, Quantity: item.Quantity,
+			UnitPriceCents: item.UnitPriceCents, LineTotalCents: item.LineTotalCents,
+		})
 	}
-	return nil
+	if len(records) == 0 {
+		return nil
+	}
+	return mapErr(r.orm(ctx).Create(&records).Error, "booking not found")
 }
 
 func (r *repo) GetBooking(ctx context.Context, id uuid.UUID) (domain.Booking, []domain.BookingItem, error) {
-	booking, err := scanBooking(r.q.QueryRow(ctx, bookingSelect+` WHERE id=$1`, id.String()))
-	if err != nil {
-		return domain.Booking{}, nil, err
+	var row bookingRecord
+	if err := r.orm(ctx).First(&row, "id = ?", id).Error; err != nil {
+		return domain.Booking{}, nil, mapErr(err, "booking not found")
 	}
 	items, err := r.listItems(ctx, id)
-	return booking, items, err
+	return row.domain(), items, err
 }
 
 func (r *repo) listItems(ctx context.Context, bookingID uuid.UUID) ([]domain.BookingItem, error) {
-	rows, err := r.q.Query(ctx, `
-		SELECT id::text, booking_id::text, ticket_type_id::text, quantity, unit_price_cents, line_total_cents
-		FROM booking_items WHERE booking_id=$1 ORDER BY id`, bookingID.String())
+	var rows []bookingItemRecord
+	err := r.orm(ctx).Where("booking_id = ?", bookingID).Order("id").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.BookingItem{}
-	for rows.Next() {
-		var item domain.BookingItem
-		var id, booking, ticket string
-		if err := rows.Scan(&id, &booking, &ticket, &item.Quantity, &item.UnitPriceCents, &item.LineTotalCents); err != nil {
-			return nil, err
-		}
-		item.ID = uuid.MustParse(id)
-		item.BookingID = uuid.MustParse(booking)
-		item.TicketTypeID = uuid.MustParse(ticket)
-		out = append(out, item)
+	out := make([]domain.BookingItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (r *repo) ListBookings(ctx context.Context, actor domain.Actor, page shared.Page) ([]domain.Booking, int, error) {
-	where, args := bookingScope(actor)
-	var total int
-	if err := r.q.QueryRow(ctx, `SELECT count(*) FROM bookings b `+where, args...).Scan(&total); err != nil {
+	scope := bookingScope(actor)
+	var total int64
+	if err := scope(r.orm(ctx).Model(&bookingRecord{})).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	args = append(args, page.Size, page.Offset())
-	query := bookingSelectAliased + ` ` + where + ` ORDER BY b.created_at DESC LIMIT $` + strconv.Itoa(len(args)-1) + ` OFFSET $` + strconv.Itoa(len(args))
-	rows, err := r.q.Query(ctx, query, args...)
+	var rows []bookingRecord
+	err := scope(r.orm(ctx).Model(&bookingRecord{})).Order("created_at DESC").Limit(page.Size).Offset(page.Offset()).Find(&rows).Error
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	out := []domain.Booking{}
-	for rows.Next() {
-		item, err := scanBooking(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, item)
+	out := make([]domain.Booking, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
 	}
-	return out, total, rows.Err()
+	return out, int(total), nil
 }
 
-func bookingScope(actor domain.Actor) (string, []any) {
-	switch actor.Role {
-	case domain.RoleAdmin:
-		return "", nil
-	case domain.RoleOrganizer:
-		if actor.OrganizerID == nil {
-			return `WHERE false`, nil
+func bookingScope(actor domain.Actor) func(*gorm.DB) *gorm.DB {
+	return func(q *gorm.DB) *gorm.DB {
+		switch actor.Role {
+		case domain.RoleAdmin:
+			return q
+		case domain.RoleOrganizer:
+			if actor.OrganizerID == nil {
+				return q.Where("1 = 0")
+			}
+			return q.Where("event_id IN (SELECT id FROM events WHERE organizer_id = ?)", *actor.OrganizerID)
+		case domain.RolePOS:
+			if actor.StaffID == nil {
+				return q.Where("1 = 0")
+			}
+			return q.Where("pos_account_id = ?", *actor.StaffID)
+		default:
+			return q.Where("attendee_id = ?", actor.UserID)
 		}
-		return `WHERE b.event_id IN (SELECT id FROM events WHERE organizer_id=$1)`, []any{actor.OrganizerID.String()}
-	case domain.RolePOS:
-		if actor.StaffID == nil {
-			return `WHERE false`, nil
-		}
-		return `WHERE b.pos_account_id=$1`, []any{actor.StaffID.String()}
-	default:
-		return `WHERE b.attendee_id=$1`, []any{actor.UserID.String()}
 	}
 }
 
 func (r *repo) SetBookingStatus(ctx context.Context, id uuid.UUID, status string) error {
-	tag, err := r.q.Exec(ctx, `UPDATE bookings SET status=$2, updated_at=now() WHERE id=$1`, id.String(), status)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.E(domain.ErrNotFound, "booking not found")
-	}
-	return nil
-}
-
-const bookingSelect = `
-	SELECT id::text, reference, event_id::text, attendee_id::text, channel, pos_account_id::text,
-	       status, currency, subtotal_cents, fee_cents, total_cents, created_at
-	FROM bookings`
-
-const bookingSelectAliased = `
-	SELECT b.id::text, b.reference, b.event_id::text, b.attendee_id::text, b.channel, b.pos_account_id::text,
-	       b.status, b.currency, b.subtotal_cents, b.fee_cents, b.total_cents, b.created_at
-	FROM bookings b`
-
-func scanBooking(row pgx.Row) (domain.Booking, error) {
-	var b domain.Booking
-	var id, eventID string
-	var attendee, pos *string
-	err := row.Scan(&id, &b.Reference, &eventID, &attendee, &b.Channel, &pos, &b.Status, &b.Currency,
-		&b.SubtotalCents, &b.FeeCents, &b.TotalCents, &b.CreatedAt)
-	if err != nil {
-		return domain.Booking{}, mapErr(err, "booking not found")
-	}
-	b.ID = uuid.MustParse(id)
-	b.EventID = uuid.MustParse(eventID)
-	b.AttendeeID = parseUUIDPtr(attendee)
-	b.POSAccountID = parseUUIDPtr(pos)
-	b.Currency = strings.TrimSpace(b.Currency)
-	return b, nil
+	res := r.orm(ctx).Model(&bookingRecord{}).Where("id = ?", id).Updates(map[string]any{
+		"status": status, "updated_at": gorm.Expr("now()"),
+	})
+	return missing(res, "booking not found")
 }
 
 func (r *repo) CreatePayment(ctx context.Context, payment domain.Payment) error {
-	_, err := r.q.Exec(ctx, `
-		INSERT INTO payments (id, booking_id, method, amount_cents, status, failure_reason)
-		VALUES ($1,$2,$3,$4,$5,$6)`,
-		payment.ID.String(), payment.BookingID.String(), payment.Method, payment.AmountCents, payment.Status, nullString(payment.FailureReason))
-	return mapErr(err, "payment not found")
+	row := paymentRecord{
+		ID: payment.ID, BookingID: payment.BookingID, Method: payment.Method,
+		AmountCents: payment.AmountCents, Status: payment.Status, FailureReason: optionalText(payment.FailureReason),
+	}
+	return mapErr(r.orm(ctx).Create(&row).Error, "payment not found")
 }
 
 func (r *repo) GetPaymentByBooking(ctx context.Context, bookingID uuid.UUID) (domain.Payment, error) {
-	return scanPayment(r.q.QueryRow(ctx, paymentSelect+` WHERE booking_id=$1`, bookingID.String()))
-}
-
-func (r *repo) LockPayment(ctx context.Context, id uuid.UUID) (domain.Payment, error) {
-	return scanPayment(r.q.QueryRow(ctx, paymentSelect+` WHERE id=$1 FOR UPDATE`, id.String()))
-}
-
-func (r *repo) SetPaymentStatus(ctx context.Context, id uuid.UUID, status, reason string) error {
-	tag, err := r.q.Exec(ctx, `
-		UPDATE payments SET status=$2, failure_reason=$3, updated_at=now() WHERE id=$1`,
-		id.String(), status, nullString(reason))
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.E(domain.ErrNotFound, "payment not found")
-	}
-	return nil
-}
-
-const paymentSelect = `
-	SELECT id::text, booking_id::text, method, amount_cents, status, failure_reason, created_at
-	FROM payments`
-
-func scanPayment(row pgx.Row) (domain.Payment, error) {
-	var p domain.Payment
-	var id, booking string
-	var reason *string
-	err := row.Scan(&id, &booking, &p.Method, &p.AmountCents, &p.Status, &reason, &p.CreatedAt)
+	var row paymentRecord
+	err := r.orm(ctx).Where("booking_id = ?", bookingID).First(&row).Error
 	if err != nil {
 		return domain.Payment{}, mapErr(err, "payment not found")
 	}
-	p.ID = uuid.MustParse(id)
-	p.BookingID = uuid.MustParse(booking)
-	if reason != nil {
-		p.FailureReason = *reason
+	return row.domain(), nil
+}
+
+func (r *repo) LockPayment(ctx context.Context, id uuid.UUID) (domain.Payment, error) {
+	var row paymentRecord
+	err := r.orm(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
+	if err != nil {
+		return domain.Payment{}, mapErr(err, "payment not found")
 	}
-	return p, nil
+	return row.domain(), nil
+}
+
+func (r *repo) SetPaymentStatus(ctx context.Context, id uuid.UUID, status, reason string) error {
+	res := r.orm(ctx).Model(&paymentRecord{}).Where("id = ?", id).Updates(map[string]any{
+		"status": status, "failure_reason": optionalText(reason), "updated_at": gorm.Expr("now()"),
+	})
+	return missing(res, "payment not found")
 }
 
 func (r *repo) CreateTickets(ctx context.Context, tickets []domain.Ticket) error {
-	for _, ticket := range tickets {
-		_, err := r.q.Exec(ctx, `
-			INSERT INTO tickets (
-				id, ticket_number, public_token, booking_id, booking_item_id, event_id, ticket_type_id, attendee_id, status
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			ticket.ID.String(), ticket.TicketNumber, ticket.PublicToken, ticket.BookingID.String(),
-			ticket.BookingItemID.String(), ticket.EventID.String(), ticket.TicketTypeID.String(),
-			uuidPtr(ticket.AttendeeID), ticket.Status)
-		if err != nil {
-			return mapErr(err, "ticket not found")
-		}
+	if len(tickets) == 0 {
+		return nil
 	}
-	return nil
+	rows := make([]ticketRecord, 0, len(tickets))
+	for _, ticket := range tickets {
+		rows = append(rows, ticketRecord{
+			ID: ticket.ID, TicketNumber: ticket.TicketNumber, PublicToken: ticket.PublicToken,
+			BookingID: ticket.BookingID, BookingItemID: ticket.BookingItemID, EventID: ticket.EventID,
+			TicketTypeID: ticket.TicketTypeID, AttendeeID: ticket.AttendeeID, Status: ticket.Status,
+		})
+	}
+	return mapErr(r.orm(ctx).Create(&rows).Error, "ticket not found")
 }
 
 func (r *repo) ListTickets(ctx context.Context, actor domain.Actor) ([]domain.Ticket, error) {
-	where, args := ticketScope(actor)
-	rows, err := r.q.Query(ctx, ticketDetailSelect+` `+where+` ORDER BY t.created_at DESC`, args...)
+	var rows []ticketDetail
+	err := ticketScope(r.ticketQuery(ctx), actor).Order("t.created_at DESC").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return collectTickets(rows)
+	return ticketDetails(rows), nil
 }
 
 func (r *repo) ListTicketsByBooking(ctx context.Context, bookingID uuid.UUID) ([]domain.Ticket, error) {
-	rows, err := r.q.Query(ctx, ticketDetailSelect+` WHERE t.booking_id=$1 ORDER BY t.ticket_number`, bookingID.String())
+	var rows []ticketDetail
+	err := r.ticketQuery(ctx).Where("t.booking_id = ?", bookingID).Order("t.ticket_number").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return collectTickets(rows)
+	return ticketDetails(rows), nil
 }
 
 func (r *repo) GetTicket(ctx context.Context, id uuid.UUID) (domain.Ticket, error) {
-	return scanTicket(r.q.QueryRow(ctx, ticketDetailSelect+` WHERE t.id=$1`, id.String()))
-}
-
-func (r *repo) LockTicketByIdentifier(ctx context.Context, identifier string) (domain.Ticket, error) {
-	return scanTicket(r.q.QueryRow(ctx, ticketDetailSelect+`
-		WHERE t.public_token=$1 OR t.ticket_number=$1
-		FOR UPDATE OF t`, identifier))
-}
-
-func (r *repo) SetTicketStatus(ctx context.Context, id uuid.UUID, status string) error {
-	tag, err := r.q.Exec(ctx, `UPDATE tickets SET status=$2 WHERE id=$1`, id.String(), status)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.E(domain.ErrNotFound, "ticket not found")
-	}
-	return nil
-}
-
-func ticketScope(actor domain.Actor) (string, []any) {
-	switch actor.Role {
-	case domain.RoleAdmin:
-		return "", nil
-	case domain.RoleOrganizer:
-		if actor.OrganizerID == nil {
-			return `WHERE false`, nil
-		}
-		return `WHERE e.organizer_id=$1`, []any{actor.OrganizerID.String()}
-	case domain.RolePOS:
-		if actor.StaffID == nil {
-			return `WHERE false`, nil
-		}
-		return `WHERE b.pos_account_id=$1`, []any{actor.StaffID.String()}
-	case domain.RoleScanner:
-		if actor.StaffID == nil {
-			return `WHERE false`, nil
-		}
-		return `WHERE t.event_id IN (SELECT event_id FROM staff_event_assignments WHERE staff_account_id=$1)`, []any{actor.StaffID.String()}
-	default:
-		return `WHERE t.attendee_id=$1`, []any{actor.UserID.String()}
-	}
-}
-
-const ticketDetailSelect = `
-	SELECT t.id::text, t.ticket_number, t.public_token, t.booking_id::text, t.booking_item_id::text,
-	       t.event_id::text, t.ticket_type_id::text, t.attendee_id::text, t.status, t.created_at,
-	       e.title, e.venue, e.starts_at, e.ends_at, tt.name, b.reference, b.status
-	FROM tickets t
-	JOIN events e ON e.id = t.event_id
-	JOIN ticket_types tt ON tt.id = t.ticket_type_id
-	JOIN bookings b ON b.id = t.booking_id`
-
-func collectTickets(rows pgx.Rows) ([]domain.Ticket, error) {
-	out := []domain.Ticket{}
-	for rows.Next() {
-		item, err := scanTicket(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, item)
-	}
-	return out, rows.Err()
-}
-
-func scanTicket(row pgx.Row) (domain.Ticket, error) {
-	var t domain.Ticket
-	var id, booking, item, eventID, typeID string
-	var attendee *string
-	err := row.Scan(&id, &t.TicketNumber, &t.PublicToken, &booking, &item, &eventID, &typeID, &attendee, &t.Status, &t.CreatedAt,
-		&t.EventTitle, &t.Venue, &t.StartsAt, &t.EndsAt, &t.TicketTypeName, &t.BookingReference, &t.BookingStatus)
+	var row ticketDetail
+	err := r.ticketQuery(ctx).Where("t.id = ?", id).Take(&row).Error
 	if err != nil {
 		return domain.Ticket{}, mapErr(err, "ticket not found")
 	}
-	t.ID = uuid.MustParse(id)
-	t.BookingID = uuid.MustParse(booking)
-	t.BookingItemID = uuid.MustParse(item)
-	t.EventID = uuid.MustParse(eventID)
-	t.TicketTypeID = uuid.MustParse(typeID)
-	t.AttendeeID = parseUUIDPtr(attendee)
-	return t, nil
+	return row.domain(), nil
+}
+
+func (r *repo) LockTicketByIdentifier(ctx context.Context, identifier string) (domain.Ticket, error) {
+	var locked ticketRecord
+	err := r.orm(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("public_token = ? OR ticket_number = ?", identifier, identifier).
+		First(&locked).Error
+	if err != nil {
+		return domain.Ticket{}, mapErr(err, "ticket not found")
+	}
+	return r.GetTicket(ctx, locked.ID)
+}
+
+func (r *repo) SetTicketStatus(ctx context.Context, id uuid.UUID, status string) error {
+	res := r.orm(ctx).Model(&ticketRecord{}).Where("id = ?", id).Update("status", status)
+	return missing(res, "ticket not found")
+}
+
+type ticketDetail struct {
+	ID               uuid.UUID
+	TicketNumber     string
+	PublicToken      string
+	BookingID        uuid.UUID
+	BookingItemID    uuid.UUID
+	EventID          uuid.UUID
+	TicketTypeID     uuid.UUID
+	AttendeeID       *uuid.UUID
+	Status           string
+	CreatedAt        time.Time
+	EventTitle       string
+	Venue            string
+	StartsAt         time.Time
+	EndsAt           time.Time
+	TicketTypeName   string
+	BookingReference string
+	BookingStatus    string
+}
+
+func (r *repo) ticketQuery(ctx context.Context) *gorm.DB {
+	return r.orm(ctx).Table("tickets AS t").
+		Select(`t.id, t.ticket_number, t.public_token, t.booking_id, t.booking_item_id, t.event_id, t.ticket_type_id, t.attendee_id, t.status, t.created_at,
+			e.title AS event_title, e.venue, e.starts_at, e.ends_at, tt.name AS ticket_type_name, b.reference AS booking_reference, b.status AS booking_status`).
+		Joins("JOIN events e ON e.id = t.event_id").
+		Joins("JOIN ticket_types tt ON tt.id = t.ticket_type_id").
+		Joins("JOIN bookings b ON b.id = t.booking_id")
+}
+
+func (row ticketDetail) domain() domain.Ticket {
+	return domain.Ticket{
+		ID: row.ID, TicketNumber: row.TicketNumber, PublicToken: row.PublicToken, BookingID: row.BookingID,
+		BookingItemID: row.BookingItemID, EventID: row.EventID, TicketTypeID: row.TicketTypeID,
+		AttendeeID: row.AttendeeID, Status: row.Status, CreatedAt: row.CreatedAt,
+		EventTitle: row.EventTitle, Venue: row.Venue, StartsAt: row.StartsAt, EndsAt: row.EndsAt,
+		TicketTypeName:   row.TicketTypeName,
+		BookingReference: row.BookingReference, BookingStatus: row.BookingStatus,
+	}
+}
+
+func ticketDetails(rows []ticketDetail) []domain.Ticket {
+	out := make([]domain.Ticket, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
+	}
+	return out
+}
+
+func ticketScope(q *gorm.DB, actor domain.Actor) *gorm.DB {
+	switch actor.Role {
+	case domain.RoleAdmin:
+		return q
+	case domain.RoleOrganizer:
+		if actor.OrganizerID == nil {
+			return q.Where("1 = 0")
+		}
+		return q.Where("e.organizer_id = ?", *actor.OrganizerID)
+	case domain.RolePOS:
+		if actor.StaffID == nil {
+			return q.Where("1 = 0")
+		}
+		return q.Where("b.pos_account_id = ?", *actor.StaffID)
+	case domain.RoleScanner:
+		if actor.StaffID == nil {
+			return q.Where("1 = 0")
+		}
+		return q.Where("t.event_id IN (SELECT event_id FROM staff_event_assignments WHERE staff_account_id = ?)", *actor.StaffID)
+	default:
+		return q.Where("t.attendee_id = ?", actor.UserID)
+	}
 }
 
 func (r *repo) CreateCheckIn(ctx context.Context, checkIn domain.CheckIn) error {
-	_, err := r.q.Exec(ctx, `
-		INSERT INTO check_ins (id, ticket_id, scanner_account_id, event_id, checked_in_at)
-		VALUES ($1,$2,$3,$4,$5)`,
-		checkIn.ID.String(), checkIn.TicketID.String(), checkIn.ScannerAccountID.String(), checkIn.EventID.String(), checkIn.CheckedInAt)
-	if err != nil {
-		mapped := mapErr(err, "check-in not found")
-		if errors.Is(mapped, domain.ErrConflict) {
-			return domain.E(domain.ErrConflict, "ticket was already checked in")
-		}
-		return mapped
+	row := checkInRecord{
+		ID: checkIn.ID, TicketID: checkIn.TicketID, ScannerAccountID: checkIn.ScannerAccountID,
+		EventID: checkIn.EventID, CheckedInAt: checkIn.CheckedInAt,
 	}
-	return nil
+	err := mapErr(r.orm(ctx).Create(&row).Error, "check-in not found")
+	if errors.Is(err, domain.ErrConflict) {
+		return domain.E(domain.ErrConflict, "ticket was already checked in")
+	}
+	return err
 }
 
 func (r *repo) ListCheckIns(ctx context.Context, eventID uuid.UUID) ([]domain.CheckIn, error) {
-	rows, err := r.q.Query(ctx, `
-		SELECT id::text, ticket_id::text, scanner_account_id::text, event_id::text, checked_in_at
-		FROM check_ins WHERE event_id=$1 ORDER BY checked_in_at DESC`, eventID.String())
+	var rows []checkInRecord
+	err := r.orm(ctx).Where("event_id = ?", eventID).Order("checked_in_at DESC").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.CheckIn{}
-	for rows.Next() {
-		var c domain.CheckIn
-		var id, ticket, scanner, event string
-		if err := rows.Scan(&id, &ticket, &scanner, &event, &c.CheckedInAt); err != nil {
-			return nil, err
-		}
-		c.ID = uuid.MustParse(id)
-		c.TicketID = uuid.MustParse(ticket)
-		c.ScannerAccountID = uuid.MustParse(scanner)
-		c.EventID = uuid.MustParse(event)
-		out = append(out, c)
+	out := make([]domain.CheckIn, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
 	}
-	return out, rows.Err()
-}
-
-func uuidPtr(id *uuid.UUID) any {
-	if id == nil {
-		return nil
-	}
-	return id.String()
-}
-
-func parseUUIDPtr(value *string) *uuid.UUID {
-	if value == nil || *value == "" {
-		return nil
-	}
-	id := uuid.MustParse(*value)
-	return &id
+	return out, nil
 }

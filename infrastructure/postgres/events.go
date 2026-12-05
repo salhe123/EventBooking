@@ -2,168 +2,147 @@ package postgres
 
 import (
 	"context"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/salhe123/EventBooking/domain"
 	"github.com/salhe123/EventBooking/shared"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-const eventCols = `
-	e.id::text, e.organizer_id::text, e.title, e.description, e.category, e.venue,
-	e.starts_at, e.ends_at, e.image_url, e.status, e.created_at, e.updated_at,
-	COALESCE(SUM(tt.total_quantity - tt.sold_quantity), 0)::int`
-
-const eventFrom = `
-	FROM events e
-	LEFT JOIN ticket_types tt ON tt.event_id = e.id`
-
 func (r *repo) CreateEvent(ctx context.Context, event domain.Event) error {
-	_, err := r.q.Exec(ctx, `
-		INSERT INTO events (id, organizer_id, title, description, category, venue, starts_at, ends_at, image_url, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		event.ID.String(), event.OrganizerID.String(), event.Title, event.Description, event.Category,
-		event.Venue, event.StartsAt, event.EndsAt, nullString(event.ImageURL), event.Status)
-	return mapErr(err, "event not found")
+	row := newEventRecord(event)
+	return mapErr(r.orm(ctx).Create(&row).Error, "event not found")
 }
 
 func (r *repo) UpdateEvent(ctx context.Context, event domain.Event) error {
-	tag, err := r.q.Exec(ctx, `
-		UPDATE events
-		SET title=$2, description=$3, category=$4, venue=$5, starts_at=$6, ends_at=$7, image_url=$8, updated_at=now()
-		WHERE id=$1`,
-		event.ID.String(), event.Title, event.Description, event.Category, event.Venue,
-		event.StartsAt, event.EndsAt, nullString(event.ImageURL))
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.E(domain.ErrNotFound, "event not found")
-	}
-	return nil
+	res := r.orm(ctx).Model(&eventRecord{}).Where("id = ?", event.ID).Updates(map[string]any{
+		"title": event.Title, "description": event.Description, "category": event.Category,
+		"venue": event.Venue, "starts_at": event.StartsAt, "ends_at": event.EndsAt,
+		"image_url": optionalText(event.ImageURL), "updated_at": time.Now(),
+	})
+	return missing(res, "event not found")
 }
 
 func (r *repo) GetEvent(ctx context.Context, id uuid.UUID) (domain.Event, error) {
-	row := r.q.QueryRow(ctx, `SELECT `+eventCols+eventFrom+` WHERE e.id=$1 GROUP BY e.id`, id.String())
-	return scanEvent(row)
+	var row eventRecord
+	if err := r.orm(ctx).First(&row, "id = ?", id).Error; err != nil {
+		return domain.Event{}, mapErr(err, "event not found")
+	}
+	remaining, err := r.remainingByEvent(ctx, []uuid.UUID{id})
+	if err != nil {
+		return domain.Event{}, err
+	}
+	return row.domain(remaining[id]), nil
 }
 
 func (r *repo) ListPublishedEvents(ctx context.Context, filter domain.EventFilter, page shared.Page) ([]domain.Event, int, error) {
-	where, args := publishedWhere(filter)
-	return r.listEvents(ctx, where, args, page)
+	return r.listEvents(ctx, func(q *gorm.DB) *gorm.DB {
+		q = q.Where("status = ?", domain.EventPublished)
+		if filter.Query != "" {
+			q = q.Where("title ILIKE ? ESCAPE '\\'", likeContains(filter.Query))
+		}
+		if filter.Category != "" {
+			q = q.Where("category = ?", filter.Category)
+		}
+		if filter.From != nil {
+			q = q.Where("starts_at >= ?", *filter.From)
+		}
+		if filter.To != nil {
+			q = q.Where("starts_at <= ?", *filter.To)
+		}
+		return q
+	}, page)
 }
 
 func (r *repo) ListOrganizerEvents(ctx context.Context, organizerID uuid.UUID, page shared.Page) ([]domain.Event, int, error) {
-	return r.listEvents(ctx, `WHERE e.organizer_id=$1`, []any{organizerID.String()}, page)
+	return r.listEvents(ctx, func(q *gorm.DB) *gorm.DB {
+		return q.Where("organizer_id = ?", organizerID)
+	}, page)
 }
 
 func (r *repo) ListAllEvents(ctx context.Context, page shared.Page) ([]domain.Event, int, error) {
-	return r.listEvents(ctx, ``, nil, page)
+	return r.listEvents(ctx, func(q *gorm.DB) *gorm.DB { return q }, page)
 }
 
-func (r *repo) listEvents(ctx context.Context, where string, args []any, page shared.Page) ([]domain.Event, int, error) {
-	var total int
-	countSQL := `SELECT count(*) FROM events e ` + where
-	if err := r.q.QueryRow(ctx, countSQL, args...).Scan(&total); err != nil {
+func (r *repo) listEvents(ctx context.Context, scope func(*gorm.DB) *gorm.DB, page shared.Page) ([]domain.Event, int, error) {
+	base := scope(r.orm(ctx).Model(&eventRecord{}))
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	limit := len(args) + 1
-	offset := len(args) + 2
-	query := `SELECT ` + eventCols + eventFrom + ` ` + where + ` GROUP BY e.id ORDER BY e.starts_at ASC LIMIT $` + strconv.Itoa(limit) + ` OFFSET $` + strconv.Itoa(offset)
-	args = append(args, page.Size, page.Offset())
-	rows, err := r.q.Query(ctx, query, args...)
+	var rows []eventRecord
+	if err := scope(r.orm(ctx).Model(&eventRecord{})).Order("starts_at ASC").Limit(page.Size).Offset(page.Offset()).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	remaining, err := r.remainingByEvent(ctx, ids)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	out := []domain.Event{}
-	for rows.Next() {
-		item, err := scanEvent(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, item)
+	out := make([]domain.Event, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain(remaining[row.ID]))
 	}
-	return out, total, rows.Err()
+	return out, int(total), nil
 }
 
-func publishedWhere(filter domain.EventFilter) (string, []any) {
-	parts := []string{`e.status = 'published'`}
-	args := []any{}
-	if filter.Query != "" {
-		args = append(args, likeContains(filter.Query))
-		parts = append(parts, `e.title ILIKE $`+strconv.Itoa(len(args))+` ESCAPE '\'`)
+func (r *repo) remainingByEvent(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+	out := map[uuid.UUID]int{}
+	if len(ids) == 0 {
+		return out, nil
 	}
-	if filter.Category != "" {
-		args = append(args, filter.Category)
-		parts = append(parts, `e.category = $`+strconv.Itoa(len(args)))
+	var rows []struct {
+		EventID   uuid.UUID
+		Remaining int
 	}
-	if filter.From != nil {
-		args = append(args, *filter.From)
-		parts = append(parts, `e.starts_at >= $`+strconv.Itoa(len(args)))
+	err := r.orm(ctx).Model(&ticketTypeRecord{}).
+		Select("event_id, COALESCE(SUM(total_quantity - sold_quantity), 0) AS remaining").
+		Where("event_id IN ?", ids).
+		Group("event_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
 	}
-	if filter.To != nil {
-		args = append(args, *filter.To)
-		parts = append(parts, `e.starts_at <= $`+strconv.Itoa(len(args)))
+	for _, row := range rows {
+		out[row.EventID] = row.Remaining
 	}
-	return `WHERE ` + strings.Join(parts, ` AND `), args
+	return out, nil
 }
 
 func (r *repo) SetEventStatus(ctx context.Context, id uuid.UUID, status string) error {
-	tag, err := r.q.Exec(ctx, `UPDATE events SET status=$2, updated_at=now() WHERE id=$1`, id.String(), status)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return domain.E(domain.ErrNotFound, "event not found")
-	}
-	return nil
-}
-
-func scanEvent(row pgx.Row) (domain.Event, error) {
-	var e domain.Event
-	var id, org string
-	var image *string
-	err := row.Scan(&id, &org, &e.Title, &e.Description, &e.Category, &e.Venue, &e.StartsAt, &e.EndsAt,
-		&image, &e.Status, &e.CreatedAt, &e.UpdatedAt, &e.TicketsRemaining)
-	if err != nil {
-		return domain.Event{}, mapErr(err, "event not found")
-	}
-	e.ID, err = uuid.Parse(id)
-	if err != nil {
-		return domain.Event{}, err
-	}
-	e.OrganizerID, err = uuid.Parse(org)
-	if err != nil {
-		return domain.Event{}, err
-	}
-	if image != nil {
-		e.ImageURL = *image
-	}
-	return e, nil
+	res := r.orm(ctx).Model(&eventRecord{}).Where("id = ?", id).Updates(map[string]any{
+		"status": status, "updated_at": time.Now(),
+	})
+	return missing(res, "event not found")
 }
 
 func (r *repo) CreateTicketType(ctx context.Context, ticket domain.TicketType) error {
-	_, err := r.q.Exec(ctx, `
-		INSERT INTO ticket_types (id, event_id, name, price_cents, total_quantity, sold_quantity, sale_starts_at, sale_ends_at, max_per_purchase)
-		VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8)`,
-		ticket.ID.String(), ticket.EventID.String(), ticket.Name, ticket.PriceCents, ticket.TotalQuantity,
-		ticket.SaleStartsAt, ticket.SaleEndsAt, ticket.MaxPerPurchase)
-	return mapErr(err, "ticket type not found")
+	row := ticketTypeRecord{
+		ID: ticket.ID, EventID: ticket.EventID, Name: ticket.Name, PriceCents: ticket.PriceCents,
+		TotalQuantity: ticket.TotalQuantity, SaleStartsAt: ticket.SaleStartsAt, SaleEndsAt: ticket.SaleEndsAt,
+		MaxPerPurchase: ticket.MaxPerPurchase,
+	}
+	return mapErr(r.orm(ctx).Create(&row).Error, "ticket type not found")
 }
 
 func (r *repo) UpdateTicketType(ctx context.Context, ticket domain.TicketType) error {
-	tag, err := r.q.Exec(ctx, `
-		UPDATE ticket_types
-		SET name=$2, price_cents=$3, total_quantity=$4, sale_starts_at=$5, sale_ends_at=$6, max_per_purchase=$7, updated_at=now()
-		WHERE id=$1 AND $4 >= sold_quantity`,
-		ticket.ID.String(), ticket.Name, ticket.PriceCents, ticket.TotalQuantity, ticket.SaleStartsAt, ticket.SaleEndsAt, ticket.MaxPerPurchase)
-	if err != nil {
-		return mapErr(err, "ticket type not found")
+	res := r.orm(ctx).Model(&ticketTypeRecord{}).
+		Where("id = ? AND ? >= sold_quantity", ticket.ID, ticket.TotalQuantity).
+		Updates(map[string]any{
+			"name": ticket.Name, "price_cents": ticket.PriceCents, "total_quantity": ticket.TotalQuantity,
+			"sale_starts_at": ticket.SaleStartsAt, "sale_ends_at": ticket.SaleEndsAt,
+			"max_per_purchase": ticket.MaxPerPurchase, "updated_at": time.Now(),
+		})
+	if res.Error != nil {
+		return mapErr(res.Error, "ticket type not found")
 	}
-	if tag.RowsAffected() == 0 {
+	if res.RowsAffected == 0 {
 		if _, err := r.GetTicketType(ctx, ticket.ID); err != nil {
 			return err
 		}
@@ -173,78 +152,52 @@ func (r *repo) UpdateTicketType(ctx context.Context, ticket domain.TicketType) e
 }
 
 func (r *repo) GetTicketType(ctx context.Context, id uuid.UUID) (domain.TicketType, error) {
-	return scanTicketType(r.q.QueryRow(ctx, ticketSelect+` WHERE id=$1`, id.String()))
+	var row ticketTypeRecord
+	err := r.orm(ctx).First(&row, "id = ?", id).Error
+	if err != nil {
+		return domain.TicketType{}, mapErr(err, "ticket type not found")
+	}
+	return row.domain(), nil
 }
 
 func (r *repo) ListTicketTypes(ctx context.Context, eventID uuid.UUID) ([]domain.TicketType, error) {
-	rows, err := r.q.Query(ctx, ticketSelect+` WHERE event_id=$1 ORDER BY price_cents, name`, eventID.String())
+	var rows []ticketTypeRecord
+	err := r.orm(ctx).Where("event_id = ?", eventID).Order("price_cents, name").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []domain.TicketType{}
-	for rows.Next() {
-		item, err := scanTicketType(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, item)
+	out := make([]domain.TicketType, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.domain())
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (r *repo) LockTicketType(ctx context.Context, id uuid.UUID) (domain.TicketType, error) {
-	return scanTicketType(r.q.QueryRow(ctx, ticketSelect+` WHERE id=$1 FOR UPDATE`, id.String()))
+	var row ticketTypeRecord
+	err := r.orm(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
+	if err != nil {
+		return domain.TicketType{}, mapErr(err, "ticket type not found")
+	}
+	return row.domain(), nil
 }
 
 func (r *repo) SetSoldQuantity(ctx context.Context, id uuid.UUID, sold int) error {
-	tag, err := r.q.Exec(ctx, `
-		UPDATE ticket_types
-		SET sold_quantity=$2, updated_at=now()
-		WHERE id=$1 AND $2 >= 0 AND $2 <= total_quantity`, id.String(), sold)
-	if err != nil {
-		return err
+	res := r.orm(ctx).Model(&ticketTypeRecord{}).
+		Where("id = ? AND ? >= 0 AND ? <= total_quantity", id, sold, sold).
+		Updates(map[string]any{"sold_quantity": sold, "updated_at": time.Now()})
+	if res.Error != nil {
+		return res.Error
 	}
-	if tag.RowsAffected() == 0 {
+	if res.RowsAffected == 0 {
 		return domain.E(domain.ErrSoldOut, "not enough tickets remain")
 	}
 	return nil
 }
 
-const ticketSelect = `
-	SELECT id::text, event_id::text, name, price_cents, total_quantity, sold_quantity,
-	       sale_starts_at, sale_ends_at, max_per_purchase
-	FROM ticket_types`
-
-func scanTicketType(row pgx.Row) (domain.TicketType, error) {
-	var t domain.TicketType
-	var id, eventID string
-	err := row.Scan(&id, &eventID, &t.Name, &t.PriceCents, &t.TotalQuantity, &t.SoldQuantity, &t.SaleStartsAt, &t.SaleEndsAt, &t.MaxPerPurchase)
-	if err != nil {
-		return domain.TicketType{}, mapErr(err, "ticket type not found")
-	}
-	t.ID, err = uuid.Parse(id)
-	if err != nil {
-		return domain.TicketType{}, err
-	}
-	t.EventID, err = uuid.Parse(eventID)
-	if err != nil {
-		return domain.TicketType{}, err
-	}
-	t.Remaining = t.TotalQuantity - t.SoldQuantity
-	return t, nil
-}
-
-func nullString(v string) any {
-	if v == "" {
-		return nil
-	}
-	return v
-}
-
-func likeContains(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `%`, `\%`)
-	s = strings.ReplaceAll(s, `_`, `\_`)
-	return "%" + s + "%"
+func likeContains(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `%`, `\%`)
+	value = strings.ReplaceAll(value, `_`, `\_`)
+	return "%" + value + "%"
 }
