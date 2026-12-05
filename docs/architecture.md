@@ -4,7 +4,7 @@ The API is a Go service. HTTP handlers do not talk to PostgreSQL. They call appl
 
 ```
 cmd/api            process startup, migrations, demo seed
-delivery/http      Gin routes, auth middleware, JSON
+delivery/http      Gin routes split by auth, events, sales, payouts, and admin
 application        booking, payment, check-in, and payout rules
 domain             entities and the store interface
 infrastructure     PostgreSQL, bcrypt, JWT, QR PNG
