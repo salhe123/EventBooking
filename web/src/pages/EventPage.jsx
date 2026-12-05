@@ -4,6 +4,11 @@ import { api } from "../api"
 import { useAuth } from "../auth"
 import { etb, when } from "../format"
 
+function saleOpen(ticket) {
+  const now = Date.now()
+  return now >= new Date(ticket.sale_starts_at).getTime() && now <= new Date(ticket.sale_ends_at).getTime()
+}
+
 export function EventPage() {
   const { id } = useParams()
   const { user } = useAuth()
@@ -31,8 +36,8 @@ export function EventPage() {
     }
   }, [id])
 
-  const total = types.reduce((sum, ticket) => sum + ticket.price_cents * (qty[ticket.id] || 0), 0)
-  const selected = types.filter((ticket) => (qty[ticket.id] || 0) > 0)
+  const total = types.reduce((sum, ticket) => sum + (saleOpen(ticket) ? ticket.price_cents * (qty[ticket.id] || 0) : 0), 0)
+  const selected = types.filter((ticket) => saleOpen(ticket) && (qty[ticket.id] || 0) > 0)
 
   async function buy(outcome) {
     setError("")
@@ -74,11 +79,13 @@ export function EventPage() {
             <div>
               <strong>{ticket.name}</strong>
               <p className="muted">{etb(ticket.price_cents)} · {ticket.remaining} left · up to {ticket.max_per_purchase}</p>
+              <p className="muted">{saleOpen(ticket) ? `On sale until ${when(ticket.sale_ends_at)}` : "Sales are closed for this ticket"}</p>
             </div>
             <input
               type="number"
               min="0"
               max={Math.min(ticket.remaining, ticket.max_per_purchase)}
+              disabled={!saleOpen(ticket)}
               value={qty[ticket.id] || 0}
               onChange={(e) => setQty((current) => ({ ...current, [ticket.id]: Number(e.target.value) }))}
             />
