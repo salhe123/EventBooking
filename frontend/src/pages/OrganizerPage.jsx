@@ -3,6 +3,7 @@ import { api } from "../api"
 import { useAuth } from "../auth"
 import { EventEditor, TicketEditor } from "./EventEditor"
 import { birrToCents, etb, rfc3339, tomorrowEvening, when } from "../format"
+import { coverFor } from "../posters"
 
 const blankEvent = () => ({
   title: "",
@@ -160,10 +161,13 @@ function EventCard({ event, onChange, onSaved }) {
   return (
     <article className="card">
       <div className="row">
-        <div>
-          <span className="pill">{event.status}</span>
-          <h2>{event.title}</h2>
-          <p className="muted">{event.venue} · {when(event.starts_at)} · {event.tickets_remaining} left</p>
+        <div className="identity">
+          <img className="thumb" src={coverFor(event)} alt="" />
+          <div>
+            <span className="pill">{event.status}</span>
+            <h2>{event.title}</h2>
+            <p className="muted">{event.venue} · {when(event.starts_at)} · {event.tickets_remaining} left</p>
+          </div>
         </div>
         <div className="actions">
           <button type="button" className="ghost" onClick={() => {
