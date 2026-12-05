@@ -55,6 +55,36 @@ func (a *API) getBooking(c *gin.Context) {
 	c.JSON(200, detail)
 }
 
+func (a *API) refundBooking(c *gin.Context) {
+	actor, ok := mustActor(c)
+	if !ok {
+		return
+	}
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	detail, err := a.sales.Refund(c.Request.Context(), actor, id)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(200, detail)
+}
+
+func (a *API) listNotices(c *gin.Context) {
+	actor, ok := mustActor(c)
+	if !ok {
+		return
+	}
+	items, err := a.sales.ListNotices(c.Request.Context(), actor)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"data": items})
+}
+
 func (a *API) initiatePayment(c *gin.Context) {
 	actor, ok := mustActor(c)
 	if !ok {

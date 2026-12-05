@@ -27,6 +27,7 @@ const (
 	BookingPending   = "pending"
 	BookingConfirmed = "confirmed"
 	BookingFailed    = "failed"
+	BookingRefunded  = "refunded"
 
 	PaySimulated = "simulated_online"
 	PayCash      = "cash"
@@ -43,9 +44,15 @@ const (
 	PayoutApproved = "approved"
 	PayoutRejected = "rejected"
 
-	LedgerSale   = "sale_gross"
-	LedgerFee    = "platform_fee"
-	LedgerPayout = "payout"
+	LedgerSale       = "sale_gross"
+	LedgerFee        = "platform_fee"
+	LedgerPayout     = "payout"
+	LedgerSaleRefund = "sale_refund"
+	LedgerFeeRefund  = "fee_refund"
+
+	NoticeConfirmation = "ticket_confirmation"
+	NoticeRefund       = "refund"
+	NoticeExpired      = "reservation_expired"
 
 	Credit = "credit"
 	Debit  = "debit"
@@ -143,6 +150,17 @@ type Booking struct {
 	FeeCents      int64      `json:"fee_cents"`
 	TotalCents    int64      `json:"total_cents"`
 	CreatedAt     time.Time  `json:"created_at"`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+}
+
+type Notice struct {
+	ID        uuid.UUID  `json:"id"`
+	UserID    uuid.UUID  `json:"user_id"`
+	BookingID *uuid.UUID `json:"booking_id,omitempty"`
+	Kind      string     `json:"kind"`
+	Subject   string     `json:"subject"`
+	Body      string     `json:"body"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 type BookingItem struct {

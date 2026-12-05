@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { api } from "../api"
 import { when } from "../format"
 
 export function ScanPage() {
+  const videoRef = useRef(null)
+  const streamRef = useRef(null)
   const [token, setToken] = useState("")
   const [result, setResult] = useState(null)
   const [events, setEvents] = useState([])
   const [rows, setRows] = useState([])
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
+  const [cameraOn, setCameraOn] = useState(false)
+  const [cameraNote, setCameraNote] = useState("")
 
   async function loadAttendance() {
     const page = await api("/api/staff/events")
@@ -20,15 +24,21 @@ export function ScanPage() {
 
   useEffect(() => {
     loadAttendance().catch((err) => setError(err.message))
+    return () => streamRef.current?.getTracks().forEach((track) => track.stop())
   }, [])
 
-  async function submit(event) {
-    event.preventDefault()
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+    setCameraOn(false)
+  }
+
+  async function check(identifier) {
     setError("")
     setResult(null)
     setPending(true)
     try {
-      setResult(await api("/api/tickets/validate", { method: "POST", body: { token } }))
+      setResult(await api("/api/tickets/validate", { method: "POST", body: { token: identifier } }))
       setToken("")
       await loadAttendance()
     } catch (err) {
@@ -38,9 +48,61 @@ export function ScanPage() {
     }
   }
 
+  async function startCamera() {
+    setCameraNote("")
+    if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
+      setCameraNote("This browser cannot read a QR code from the camera. Paste the token instead.")
+      return
+    }
+    try {
+      streamRef.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+      setCameraOn(true)
+    } catch {
+      setCameraNote("The camera was not available. Paste the token instead.")
+    }
+  }
+
+  useEffect(() => {
+    if (!cameraOn || !videoRef.current || !streamRef.current) return undefined
+    const video = videoRef.current
+    video.srcObject = streamRef.current
+    let live = true
+    const detector = new window.BarcodeDetector({ formats: ["qr_code"] })
+    video.play().then(async () => {
+      while (live) {
+        try {
+          const codes = await detector.detect(video)
+          const value = codes[0]?.rawValue
+          if (value) {
+            live = false
+            stopCamera()
+            await check(value)
+            return
+          }
+        } catch {
+          // The next frame may not be ready yet.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300))
+      }
+    }).catch(() => setCameraNote("The camera was not available. Paste the token instead."))
+    return () => {
+      live = false
+    }
+  }, [cameraOn])
+
+  async function submit(event) {
+    event.preventDefault()
+    await check(token)
+  }
+
   return (
     <section className="narrow">
       <h1>Check in</h1>
+      <div className="actions">
+        <button type="button" onClick={cameraOn ? stopCamera : startCamera}>{cameraOn ? "Stop camera" : "Scan with the camera"}</button>
+      </div>
+      {cameraNote && <p className="notice">{cameraNote}</p>}
+      {cameraOn && <video ref={videoRef} className="lens" muted playsInline />}
       <form className="card form" onSubmit={submit}>
         <label>Ticket token or number
           <input value={token} onChange={(e) => setToken(e.target.value)} autoFocus required />

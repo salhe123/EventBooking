@@ -56,6 +56,8 @@ func (a *API) Router() *gin.Engine {
 	authd.POST("/bookings", a.createBooking)
 	authd.GET("/bookings", a.listBookings)
 	authd.GET("/bookings/:id", a.getBooking)
+	authd.POST("/bookings/:id/refund", a.refundBooking)
+	authd.GET("/notices", a.listNotices)
 	authd.POST("/bookings/:id/payments", a.initiatePayment)
 	authd.POST("/payments/:id/simulate", a.simulatePayment)
 	authd.POST("/pos/sales", a.posSale)

@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 
@@ -11,9 +12,19 @@ import (
 	"github.com/salhe123/EventBooking/shared"
 )
 
+const ReservationHold = 15 * time.Minute
+
 type SalesService struct {
-	DB domain.Store
-	TX domain.Transactor
+	DB  domain.Store
+	TX  domain.Transactor
+	Now func() time.Time
+}
+
+func (s *SalesService) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 func (s *SalesService) CreateBooking(ctx context.Context, actor domain.Actor, eventID uuid.UUID, lines []domain.SaleLine) (domain.BookingDetail, error) {
@@ -22,11 +33,14 @@ func (s *SalesService) CreateBooking(ctx context.Context, actor domain.Actor, ev
 	}
 	var booking domain.Booking
 	err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
+		if err := s.expireReservations(ctx, st); err != nil {
+			return err
+		}
 		event, err := st.GetEvent(ctx, eventID)
 		if err != nil {
 			return err
 		}
-		items, subtotal, fee, err := s.reserve(ctx, st, event, lines, time.Now())
+		items, subtotal, fee, err := s.reserve(ctx, st, event, lines, s.now())
 		if err != nil {
 			return err
 		}
@@ -51,6 +65,11 @@ func (s *SalesService) CreateBooking(ctx context.Context, actor domain.Actor, ev
 }
 
 func (s *SalesService) GetBooking(ctx context.Context, actor domain.Actor, id uuid.UUID) (domain.BookingDetail, error) {
+	if err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
+		return s.expireReservations(ctx, st)
+	}); err != nil {
+		return domain.BookingDetail{}, err
+	}
 	booking, items, err := s.DB.GetBooking(ctx, id)
 	if err != nil {
 		return domain.BookingDetail{}, err
@@ -58,6 +77,7 @@ func (s *SalesService) GetBooking(ctx context.Context, actor domain.Actor, id uu
 	if err := s.canReadBooking(ctx, actor, booking); err != nil {
 		return domain.BookingDetail{}, err
 	}
+	booking = withHold(booking)
 	detail := domain.BookingDetail{Booking: booking, Items: items, Tickets: []domain.Ticket{}}
 	payment, err := s.DB.GetPaymentByBooking(ctx, id)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
@@ -84,10 +104,27 @@ func (s *SalesService) ListBookings(ctx context.Context, actor domain.Actor, pag
 	default:
 		return nil, 0, domain.E(domain.ErrForbidden, "you cannot list bookings")
 	}
-	return s.DB.ListBookings(ctx, actor, page)
+	if err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
+		return s.expireReservations(ctx, st)
+	}); err != nil {
+		return nil, 0, err
+	}
+	rows, total, err := s.DB.ListBookings(ctx, actor, page)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range rows {
+		rows[i] = withHold(rows[i])
+	}
+	return rows, total, nil
 }
 
 func (s *SalesService) InitiatePayment(ctx context.Context, actor domain.Actor, bookingID uuid.UUID) (domain.Payment, error) {
+	if err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
+		return s.expireReservations(ctx, st)
+	}); err != nil {
+		return domain.Payment{}, err
+	}
 	booking, _, err := s.DB.GetBooking(ctx, bookingID)
 	if err != nil {
 		return domain.Payment{}, err
@@ -128,6 +165,9 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 	var bookingID uuid.UUID
 	var blocked string
 	err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
+		if err := s.expireReservations(ctx, st); err != nil {
+			return err
+		}
 		payment, err := st.LockPayment(ctx, paymentID)
 		if err != nil {
 			return err
@@ -147,6 +187,9 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 			return domain.E(domain.ErrConflict, "this payment has already succeeded")
 		}
 		if payment.Status != domain.PaymentPending {
+			if payment.FailureReason == "reservation expired" {
+				return domain.E(domain.ErrConflict, "this reservation expired and the seats were released")
+			}
 			return domain.E(domain.ErrConflict, "this payment is already finished")
 		}
 		var event domain.Event
@@ -167,7 +210,7 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 				}
 			}
 			if blocked == "" {
-				message, err := saleWindowBlock(ctx, st, items, time.Now())
+				message, err := saleWindowBlock(ctx, st, items, s.now())
 				if err != nil {
 					return err
 				}
@@ -200,7 +243,10 @@ func (s *SalesService) SimulatePayment(ctx context.Context, actor domain.Actor, 
 		if err := st.CreateTickets(ctx, tickets); err != nil {
 			return err
 		}
-		return postSale(ctx, st, event.OrganizerID, booking)
+		if err := postSale(ctx, st, event.OrganizerID, booking); err != nil {
+			return err
+		}
+		return confirmationNotice(ctx, st, event, booking, len(tickets))
 	})
 	if err != nil {
 		return domain.BookingDetail{}, err
@@ -231,7 +277,7 @@ func (s *SalesService) POSSale(ctx context.Context, actor domain.Actor, eventID 
 		if actor.OrganizerID == nil || event.OrganizerID != *actor.OrganizerID {
 			return domain.E(domain.ErrForbidden, "this point of sale cannot sell tickets for another organizer")
 		}
-		items, subtotal, fee, err := s.reserve(ctx, st, event, lines, time.Now())
+		items, subtotal, fee, err := s.reserve(ctx, st, event, lines, s.now())
 		if err != nil {
 			return err
 		}
@@ -497,6 +543,210 @@ func release(ctx context.Context, st domain.Store, items []domain.BookingItem) e
 		}
 	}
 	return nil
+}
+
+func (s *SalesService) ListNotices(ctx context.Context, actor domain.Actor) ([]domain.Notice, error) {
+	if actor.UserID == uuid.Nil {
+		return nil, domain.E(domain.ErrForbidden, "you cannot read these notices")
+	}
+	rows, err := s.DB.ListNotices(ctx, actor.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		return []domain.Notice{}, nil
+	}
+	return rows, nil
+}
+
+func (s *SalesService) Refund(ctx context.Context, actor domain.Actor, bookingID uuid.UUID) (domain.BookingDetail, error) {
+	err := s.TX.WithinTx(ctx, func(ctx context.Context, st domain.Store) error {
+		booking, items, err := st.GetBooking(ctx, bookingID)
+		if err != nil {
+			return err
+		}
+		event, err := st.GetEvent(ctx, booking.EventID)
+		if err != nil {
+			return err
+		}
+		if err := refundAllowed(actor, booking, event); err != nil {
+			return err
+		}
+		if booking.Status != domain.BookingConfirmed {
+			return domain.E(domain.ErrConflict, "only a confirmed booking can be refunded")
+		}
+		if err := st.LockTicketsByBooking(ctx, booking.ID); err != nil {
+			return err
+		}
+		used, err := st.BookingHasCheckIn(ctx, booking.ID)
+		if err != nil {
+			return err
+		}
+		if used {
+			return domain.E(domain.ErrConflict, "a ticket from this booking has already been checked in")
+		}
+		tickets, err := st.ListTicketsByBooking(ctx, booking.ID)
+		if err != nil {
+			return err
+		}
+		for _, ticket := range tickets {
+			if ticket.Status == domain.TicketUsed {
+				return domain.E(domain.ErrConflict, "a ticket from this booking has already been checked in")
+			}
+		}
+		if err := st.LockOrganizer(ctx, event.OrganizerID); err != nil {
+			return err
+		}
+		totals, err := st.OrganizerTotals(ctx, event.OrganizerID)
+		if err != nil {
+			return err
+		}
+		if totals.Available() < booking.SubtotalCents-booking.FeeCents {
+			return domain.E(domain.ErrConflict, "this sale has already been paid out")
+		}
+		if err := release(ctx, st, items); err != nil {
+			return err
+		}
+		for _, ticket := range tickets {
+			if err := st.SetTicketStatus(ctx, ticket.ID, domain.TicketCancelled); err != nil {
+				return err
+			}
+		}
+		if err := st.SetBookingStatus(ctx, booking.ID, domain.BookingRefunded); err != nil {
+			return err
+		}
+		if err := postRefund(ctx, st, event.OrganizerID, booking); err != nil {
+			return err
+		}
+		if booking.AttendeeID == nil {
+			return nil
+		}
+		user, err := st.GetUserByID(ctx, *booking.AttendeeID)
+		if err != nil {
+			return err
+		}
+		return st.CreateNotice(ctx, domain.Notice{
+			ID: uuid.New(), UserID: user.ID, BookingID: &booking.ID, Kind: domain.NoticeRefund,
+			Subject: "Refund for " + booking.Reference,
+			Body:    fmt.Sprintf("%s was refunded to %s. The ticket price was %s and the organizer ledger was reversed.", booking.Reference, user.Email, centsLabel(booking.TotalCents)),
+		})
+	})
+	if err != nil {
+		return domain.BookingDetail{}, err
+	}
+	return s.GetBooking(ctx, actor, bookingID)
+}
+
+func (s *SalesService) expireReservations(ctx context.Context, st domain.Store) error {
+	stale, err := st.ListStaleReservations(ctx, s.now().Add(-ReservationHold))
+	if err != nil {
+		return err
+	}
+	for _, booking := range stale {
+		_, items, err := st.GetBooking(ctx, booking.ID)
+		if err != nil {
+			return err
+		}
+		payment, err := st.GetPaymentByBooking(ctx, booking.ID)
+		if err == nil {
+			if payment.Status == domain.PaymentSucceeded {
+				continue
+			}
+			if payment.Status == domain.PaymentPending {
+				if err := st.SetPaymentStatus(ctx, payment.ID, domain.PaymentFailed, "reservation expired"); err != nil {
+					return err
+				}
+			}
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if err := st.SetBookingStatus(ctx, booking.ID, domain.BookingFailed); err != nil {
+			return err
+		}
+		if err := release(ctx, st, items); err != nil {
+			return err
+		}
+		if booking.AttendeeID == nil {
+			continue
+		}
+		err = st.CreateNotice(ctx, domain.Notice{
+			ID: uuid.New(), UserID: *booking.AttendeeID, BookingID: &booking.ID, Kind: domain.NoticeExpired,
+			Subject: "Hold released for " + booking.Reference,
+			Body:    "The unpaid seats for " + booking.Reference + " were released after 15 minutes.",
+		})
+		if err != nil && !errorsIsConflict(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func refundAllowed(actor domain.Actor, booking domain.Booking, event domain.Event) error {
+	switch actor.Role {
+	case domain.RoleAdmin:
+		return nil
+	case domain.RoleAttendee:
+		if booking.AttendeeID != nil && *booking.AttendeeID == actor.UserID {
+			return nil
+		}
+	case domain.RoleOrganizer:
+		if canManageEvent(actor, event) {
+			return nil
+		}
+	}
+	return domain.E(domain.ErrForbidden, "you cannot refund this booking")
+}
+
+func confirmationNotice(ctx context.Context, st domain.Store, event domain.Event, booking domain.Booking, count int) error {
+	if booking.Channel != domain.ChannelOnline || booking.AttendeeID == nil {
+		return nil
+	}
+	user, err := st.GetUserByID(ctx, *booking.AttendeeID)
+	if err != nil {
+		return err
+	}
+	return st.CreateNotice(ctx, domain.Notice{
+		ID: uuid.New(), UserID: user.ID, BookingID: &booking.ID, Kind: domain.NoticeConfirmation,
+		Subject: "Tickets for " + event.Title,
+		Body:    fmt.Sprintf("%s is confirmed for %s. %d ticket(s) are on this account.", booking.Reference, user.Email, count),
+	})
+}
+
+func postRefund(ctx context.Context, st domain.Store, organizerID uuid.UUID, booking domain.Booking) error {
+	if booking.SubtotalCents > 0 {
+		if err := st.AddLedger(ctx, domain.LedgerEntry{
+			ID: uuid.New(), OrganizerID: organizerID, BookingID: &booking.ID,
+			EntryType: domain.LedgerSaleRefund, Direction: domain.Debit, AmountCents: booking.SubtotalCents,
+		}); err != nil {
+			return err
+		}
+	}
+	if booking.FeeCents > 0 {
+		if err := st.AddLedger(ctx, domain.LedgerEntry{
+			ID: uuid.New(), OrganizerID: organizerID, BookingID: &booking.ID,
+			EntryType: domain.LedgerFeeRefund, Direction: domain.Credit, AmountCents: booking.FeeCents,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func withHold(booking domain.Booking) domain.Booking {
+	if booking.Status == domain.BookingPending && booking.Channel == domain.ChannelOnline && !booking.CreatedAt.IsZero() {
+		expires := booking.CreatedAt.Add(ReservationHold)
+		booking.ExpiresAt = &expires
+	}
+	return booking
+}
+
+func centsLabel(cents int64) string {
+	sign := ""
+	if cents < 0 {
+		sign = "-"
+		cents = -cents
+	}
+	return fmt.Sprintf("%sETB %d.%02d", sign, cents/100, cents%100)
 }
 
 func postSale(ctx context.Context, st domain.Store, organizerID uuid.UUID, booking domain.Booking) error {

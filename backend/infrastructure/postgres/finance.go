@@ -196,8 +196,10 @@ func (r *repo) ListOrganizerBalances(ctx context.Context, page shared.Page) ([]d
 func (r *repo) OrganizerTotals(ctx context.Context, organizerID uuid.UUID) (domain.MoneyTotals, error) {
 	var totals domain.MoneyTotals
 	err := r.orm(ctx).Model(&ledgerRecord{}).
-		Select(`COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'sale_gross' AND direction = 'credit'), 0) AS gross_cents,
-			COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'platform_fee' AND direction = 'debit'), 0) AS fee_cents,
+		Select(`COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'sale_gross' AND direction = 'credit'), 0)
+				- COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'sale_refund' AND direction = 'debit'), 0) AS gross_cents,
+			COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'platform_fee' AND direction = 'debit'), 0)
+				- COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'fee_refund' AND direction = 'credit'), 0) AS fee_cents,
 			COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'payout' AND direction = 'debit'), 0) AS payout_cents`).
 		Where("organizer_id = ?", organizerID).
 		Scan(&totals).Error

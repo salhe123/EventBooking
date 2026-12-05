@@ -158,6 +158,25 @@ type bookingRecord struct {
 
 func (bookingRecord) TableName() string { return "bookings" }
 
+type noticeRecord struct {
+	ID        uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	UserID    uuid.UUID  `gorm:"type:uuid"`
+	BookingID *uuid.UUID `gorm:"type:uuid"`
+	Kind      string
+	Subject   string
+	Body      string
+	CreatedAt time.Time
+}
+
+func (noticeRecord) TableName() string { return "notices" }
+
+func (row noticeRecord) domain() domain.Notice {
+	return domain.Notice{
+		ID: row.ID, UserID: row.UserID, BookingID: row.BookingID,
+		Kind: row.Kind, Subject: row.Subject, Body: row.Body, CreatedAt: row.CreatedAt,
+	}
+}
+
 func (row bookingRecord) domain() domain.Booking {
 	return domain.Booking{
 		ID: row.ID, Reference: row.Reference, EventID: row.EventID, AttendeeID: row.AttendeeID,

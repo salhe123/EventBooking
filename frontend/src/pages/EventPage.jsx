@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom"
 import { api } from "../api"
 import { useAuth } from "../auth"
 import { etb, when } from "../format"
+import { coverFor } from "../posters"
 
 function saleOpen(ticket) {
   const now = Date.now()
@@ -64,10 +65,17 @@ export function EventPage() {
   if (!event) return <p className="notice error" role="alert">{error}</p>
 
   return (
-    <article className="event">
+    <article>
+      <header className="billboard">
+        <img src={coverFor(event)} alt="" />
+        <div>
+          <p className="eyebrow">{event.category}</p>
+          <h1>{event.title}</h1>
+          <p>{event.venue} · {when(event.starts_at)}</p>
+        </div>
+      </header>
+      <div className="event">
       <div>
-        <p className="eyebrow">{event.category}</p>
-        <h1>{event.title}</h1>
         <p>{event.description}</p>
         <p className="muted">{event.venue} · {when(event.starts_at)} to {when(event.ends_at)}</p>
         <p className="muted">{event.tickets_remaining} seats still available. The price you pay is the ticket price. The platform fee comes out of the organizer’s proceeds.</p>
@@ -103,6 +111,7 @@ export function EventPage() {
           <p className="muted">{user ? "Only an attendee can buy tickets online." : <Link to="/login">Log in as an attendee to buy</Link>}</p>
         )}
       </section>
+      </div>
     </article>
   )
 }

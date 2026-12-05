@@ -218,6 +218,23 @@ paths:
         - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       responses:
         "200": {description: Booking, items, payment, and tickets}
+  /api/bookings/{id}/refund:
+    post:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Refund a confirmed booking that has not been checked in. The ticket price returns to the buyer and the organizer ledger is reversed once.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: Refunded booking}
+        "409": {description: Already used, already refunded, or the sale was paid out}
+  /api/notices:
+    get:
+      tags: [sales]
+      security: [{bearer: []}]
+      summary: Confirmations and refund notes kept on the signed-in account
+      responses:
+        "200": {description: Notices addressed to this account}
   /api/bookings/{id}/payments:
     post:
       tags: [sales]
@@ -231,7 +248,7 @@ paths:
     post:
       tags: [sales]
       security: [{bearer: []}]
-      summary: Finish a simulated payment. success is idempotent. failure releases the reserved tickets. success is refused when the event is no longer published, the organizer is no longer approved, or the sale window has closed, and those seats are released.
+      summary: Finish a simulated payment. success is idempotent. failure releases the reserved tickets. An unpaid online booking is released after 15 minutes. success is refused when the event is no longer published, the organizer is no longer approved, or the sale window has closed, and those seats are released.
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       requestBody:

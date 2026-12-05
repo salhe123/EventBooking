@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/salhe123/EventBooking/shared"
@@ -41,6 +42,11 @@ type Store interface {
 	GetBooking(ctx context.Context, id uuid.UUID) (Booking, []BookingItem, error)
 	ListBookings(ctx context.Context, actor Actor, page shared.Page) ([]Booking, int, error)
 	SetBookingStatus(ctx context.Context, id uuid.UUID, status string) error
+	ListStaleReservations(ctx context.Context, before time.Time) ([]Booking, error)
+	BookingHasCheckIn(ctx context.Context, bookingID uuid.UUID) (bool, error)
+
+	CreateNotice(ctx context.Context, notice Notice) error
+	ListNotices(ctx context.Context, userID uuid.UUID) ([]Notice, error)
 
 	CreatePayment(ctx context.Context, payment Payment) error
 	GetPaymentByBooking(ctx context.Context, bookingID uuid.UUID) (Payment, error)
@@ -53,6 +59,7 @@ type Store interface {
 	GetTicket(ctx context.Context, id uuid.UUID) (Ticket, error)
 	LockTicketByIdentifier(ctx context.Context, identifier string) (Ticket, error)
 	SetTicketStatus(ctx context.Context, id uuid.UUID, status string) error
+	LockTicketsByBooking(ctx context.Context, bookingID uuid.UUID) error
 
 	CreateCheckIn(ctx context.Context, checkIn CheckIn) error
 	ListCheckIns(ctx context.Context, eventID uuid.UUID) ([]CheckIn, error)

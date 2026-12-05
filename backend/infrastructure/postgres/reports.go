@@ -15,7 +15,7 @@ func (r *repo) OrganizerDashboard(ctx context.Context, organizerID uuid.UUID) (d
 		return domain.OrganizerDashboard{}, err
 	}
 	var tickets int64
-	if err := r.orm(ctx).Table("tickets AS t").Joins("JOIN events e ON e.id = t.event_id").Where("e.organizer_id = ?", organizerID).Count(&tickets).Error; err != nil {
+	if err := r.orm(ctx).Table("tickets AS t").Joins("JOIN events e ON e.id = t.event_id").Where("e.organizer_id = ? AND t.status <> ?", organizerID, domain.TicketCancelled).Count(&tickets).Error; err != nil {
 		return domain.OrganizerDashboard{}, err
 	}
 	online, err := r.channelSales(ctx, organizerID, domain.ChannelOnline)
@@ -68,7 +68,7 @@ func (r *repo) AdminDashboard(ctx context.Context) (domain.AdminDashboard, error
 	if err != nil {
 		return domain.AdminDashboard{}, err
 	}
-	tickets, err := r.countModel(ctx, &ticketRecord{}, "")
+	tickets, err := r.countWhere(ctx, &ticketRecord{}, "status <> ?", domain.TicketCancelled)
 	if err != nil {
 		return domain.AdminDashboard{}, err
 	}
@@ -85,8 +85,10 @@ func (r *repo) AdminDashboard(ctx context.Context) (domain.AdminDashboard, error
 		Fee   int64
 	}
 	err = r.orm(ctx).Model(&ledgerRecord{}).
-		Select(`COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'sale_gross'), 0) AS gross,
-			COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'platform_fee'), 0) AS fee`).
+		Select(`COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'sale_gross'), 0)
+				- COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'sale_refund'), 0) AS gross,
+			COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'platform_fee'), 0)
+				- COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'fee_refund'), 0) AS fee`).
 		Scan(&money).Error
 	if err != nil {
 		return domain.AdminDashboard{}, err

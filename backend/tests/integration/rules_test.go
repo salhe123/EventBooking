@@ -551,6 +551,95 @@ func TestAccessBoundaries(t *testing.T) {
 	}
 }
 
+func TestUnpaidReservationExpires(t *testing.T) {
+	e := newEnv()
+	admin := e.adminActor(t)
+	org := e.organizer(t, admin)
+	event, ticketType := e.publish(t, org, 2, 10000)
+	buyer := e.attendee(t)
+	booking, err := e.sales.CreateBooking(context.Background(), buyer, event.ID, []domain.SaleLine{{TicketTypeID: ticketType.ID, Quantity: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.sales.Now = func() time.Time { return time.Now().Add(16 * time.Minute) }
+	listed, _, err := e.sales.ListBookings(context.Background(), buyer, shared.NewPage(1, 20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].Status != domain.BookingFailed {
+		t.Fatalf("status = %s", listed[0].Status)
+	}
+	saved, err := e.db.GetTicketType(context.Background(), ticketType.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.SoldQuantity != 0 {
+		t.Fatalf("sold = %d", saved.SoldQuantity)
+	}
+	if booking.Booking.ExpiresAt == nil {
+		t.Fatal("pending booking did not report an expiry")
+	}
+}
+
+func TestRefundReversesLedgerOnce(t *testing.T) {
+	e := newEnv()
+	admin := e.adminActor(t)
+	org := e.organizer(t, admin)
+	event, ticketType := e.publish(t, org, 4, 10000)
+	buyer := e.attendee(t)
+	detail := e.confirm(t, buyer, event.ID, ticketType.ID, 1)
+	refunded, err := e.sales.Refund(context.Background(), buyer, detail.Booking.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refunded.Booking.Status != domain.BookingRefunded {
+		t.Fatalf("status = %s", refunded.Booking.Status)
+	}
+	if refunded.Tickets[0].Status != domain.TicketCancelled {
+		t.Fatalf("ticket = %s", refunded.Tickets[0].Status)
+	}
+	saved, err := e.db.GetTicketType(context.Background(), ticketType.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.SoldQuantity != 0 {
+		t.Fatalf("sold = %d", saved.SoldQuantity)
+	}
+	balance, err := e.payouts.Balance(context.Background(), org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balance.AvailableCents != 0 || balance.GrossSalesCents != 0 {
+		t.Fatalf("balance = %+v", balance)
+	}
+	if _, err := e.sales.Refund(context.Background(), buyer, detail.Booking.ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("second refund: %v", err)
+	}
+	notices, err := e.sales.ListNotices(context.Background(), buyer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notices) != 2 {
+		t.Fatalf("notices = %d", len(notices))
+	}
+}
+
+func TestCheckedInTicketCannotBeRefunded(t *testing.T) {
+	e := newEnv()
+	admin := e.adminActor(t)
+	org := e.organizer(t, admin)
+	event, ticketType := e.publish(t, org, 4, 10000)
+	buyer := e.attendee(t)
+	detail := e.confirm(t, buyer, event.ID, ticketType.ID, 1)
+	scanner := e.staff(t, org, domain.RoleScanner, event.ID)
+	if _, err := e.sales.Validate(context.Background(), scanner, detail.Tickets[0].PublicToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sales.Refund(context.Background(), org, detail.Booking.ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("refund after check-in: %v", err)
+	}
+}
+
 func (e *env) confirm(t *testing.T, buyer domain.Actor, eventID, ticketTypeID uuid.UUID, qty int) domain.BookingDetail {
 	t.Helper()
 	booking, err := e.sales.CreateBooking(context.Background(), buyer, eventID, []domain.SaleLine{{TicketTypeID: ticketTypeID, Quantity: qty}})
